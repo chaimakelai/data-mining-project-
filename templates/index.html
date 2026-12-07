@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero">
+    <div class="hero-text">
+        <h1>Explore tes données<br><span>en toute simplicité.</span></h1>
+        <p class="intro">Importe ton dataset pour consulter son aperçu, ses statistiques et ses visualisations interactives.</p>
+    </div>
+    <div class="hero-decoration">✿</div>
+</section>
+
+<section class="upload-card">
+    <div class="upload-icon">↥</div>
+    <h2>Importer un dataset</h2>
+    <p>Formats acceptés : CSV, Excel (.xlsx, .xls) et ARFF</p>
+    <form method="POST" enctype="multipart/form-data">
+        <label class="file-label" for="dataset">Choisir un fichier</label>
+        <input type="file" id="dataset" name="dataset" accept=".csv,.xlsx,.xls,.arff" required>
+        <p class="file-name" id="file-name">Aucun fichier sélectionné</p>
+        <button type="submit" class="primary-button">Importer et visualiser</button>
+    </form>
+    {% if filename %}
+        <p class="previous-file">Dernier fichier importé : <strong>{{ filename }}</strong></p>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const fileInput = document.getElementById("dataset");
+const fileName = document.getElementById("file-name");
+fileInput.addEventListener("change", () => {
+    fileName.textContent = fileInput.files.length
+        ? fileInput.files[0].name
+        : "Aucun fichier sélectionné";
+});
+</script>
+{% endblock %}

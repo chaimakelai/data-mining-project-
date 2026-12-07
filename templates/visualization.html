@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block head %}
+<script src="https://cdn.plot.ly/plotly-3.0.1.min.js"></script>
+{% endblock %}
+{% macro data_table(headers, rows) %}
+<div class="table-wrap">
+    <table>
+        <thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for row in rows %}
+            <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+        {% else %}
+            <tr><td colspan="{{ headers|length }}">Aucune donnée à afficher.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="dashboard-heading">
+    <div>
+        <p class="eyebrow">Ton espace d'analyse</p>
+        <h1>Visualisation du dataset</h1>
+        <p class="muted">Fichier : <strong>{{ filename }}</strong></p>
+    </div>
+    <a class="secondary-button" href="{{ url_for('reset') }}">Importer un autre fichier</a>
+</div>
+
+<div class="summary-grid">
+    <div class="summary-card"><span>Lignes</span><strong>{{ row_count }}</strong></div>
+    <div class="summary-card"><span>Colonnes</span><strong>{{ column_count }}</strong></div>
+</div>
+
+<form class="filter-form" method="GET" action="{{ url_for('visualisation') }}">
+    <label for="col">Choisir une variable pour les graphiques :</label>
+    <select name="col" id="col">
+        <option value="">Toutes les variables</option>
+        {% for col in columns %}
+            <option value="{{ col }}" {% if selected_col == col %}selected{% endif %}>{{ col }}</option>
+        {% endfor %}
+    </select>
+    <button class="small-button" type="submit">Afficher</button>
+</form>
+
+<nav class="tabs" aria-label="Sections du dataset">
+    <button class="tab-button active" data-tab="preview">Aperçu</button>
+    <button class="tab-button" data-tab="info">Informations</button>
+    <button class="tab-button" data-tab="stats">Statistiques</button>
+    <button class="tab-button" data-tab="missing">Valeurs manquantes</button>
+    <button class="tab-button" data-tab="duplicates">Doublons</button>
+    <button class="tab-button" data-tab="histograms">Histogrammes</button>
+    <button class="tab-button" data-tab="distributions">Distributions</button>
+    <button class="tab-button" data-tab="correlation">Corrélation</button>
+    <button class="tab-button" data-tab="boxplots">Box Plot</button>
+</nav>
+
+<section id="preview" class="tab-content active panel">
+    <h2>Aperçu des 5 premières lignes</h2>
+    {{ data_table(preview_headers, preview) }}
+</section>
+
+<section id="info" class="tab-content panel">
+    <h2>Informations sur les attributs</h2>
+    {{ data_table(info_headers, info) }}
+</section>
+
+<section id="stats" class="tab-content panel">
+    <h2>Statistiques descriptives</h2>
+    <p class="muted">Minimum, Q1 (25 %), médiane (50 %), Q3 (75 %), moyenne et maximum.</p>
+    {{ data_table(stats_headers, stats) }}
+</section>
+
+<section id="missing" class="tab-content panel">
+    <h2>Valeurs manquantes</h2>
+    {{ data_table(missing_headers, missing) }}
+</section>
+
+<section id="duplicates" class="tab-content panel">
+    <h2>Doublons</h2>
+    {{ data_table(duplicates_headers, duplicates) }}
+</section>
+
+<section id="histograms" class="tab-content panel">
+    <h2>Histogrammes des variables numériques</h2>
+    {% for chart in histograms %}
+        <div class="chart-card"><h3>{{ chart.title }}</h3>{{ chart.html|safe }}</div>
+    {% else %}
+        <p class="empty-state">Aucun histogramme disponible pour cette sélection.</p>
+    {% endfor %}
+</section>
+
+<section id="distributions" class="tab-content panel">
+    <h2>Distribution des variables catégorielles</h2>
+    {% for chart in distributions %}
+        <div class="chart-card"><h3>{{ chart.title }}</h3>{{ chart.html|safe }}</div>
+    {% else %}
+        <p class="empty-state">Aucune distribution catégorielle disponible pour cette sélection.</p>
+    {% endfor %}
+</section>
+
+<section id="correlation" class="tab-content panel">
+    <h2>Matrice de corrélation</h2>
+    {% if correlation_html %}
+        <div class="chart-card">{{ correlation_html|safe }}</div>
+    {% else %}
+        <p class="empty-state">Il faut au moins deux variables numériques pour afficher la matrice de corrélation.</p>
+    {% endif %}
+</section>
+
+<section id="boxplots" class="tab-content panel">
+    <h2>Box Plot</h2>
+    {% for chart in boxplots %}
+        <div class="chart-card"><h3>{{ chart.title }}</h3>{{ chart.html|safe }}</div>
+    {% else %}
+        <p class="empty-state">Aucun Box Plot disponible pour cette sélection.</p>
+    {% endfor %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const tabButtons = document.querySelectorAll(".tab-button");
+const tabContents = document.querySelectorAll(".tab-content");
+
+tabButtons.forEach(button => {
+    button.addEventListener("click", () => {
+        const target = button.dataset.tab;
+
+        tabButtons.forEach(item => item.classList.remove("active"));
+        tabContents.forEach(section => section.classList.remove("active"));
+
+        button.classList.add("active");
+        document.getElementById(target).classList.add("active");
+    });
+});
+</script>
+{% endblock %}
