@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Accueil — Arbres De Decision{% endblock %}
+
+{% block content %}
+<section class="page-header">
+    <div>
+        <p class="eyebrow">Classification Supervisée · TP </p>
+        <h1 class="green-title">Arbres de Décision — CART &amp; C4.5</h1>
+        <p class="subtitle">
+            Cliquez sur <strong>Arbres De Decision</strong> dans le panneau à gauche pour ouvrir les onglets
+            <strong>CART</strong> et <strong>C4.5</strong>, configurer leurs paramètres et entraîner les modèles.
+        </p>
+    </div>
+    <a href="{{ url_for('arbres_decision') }}" class="primary-button">Entrer dans Arbres De Decision</a>
+</section>
+{% endblock %}

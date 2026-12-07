@@ -1,8 +1,6 @@
 __pycache__/
-*.py[cod]
-venv/
+*.pyc
 .venv/
-.env
-uploads/*
-!uploads/.gitkeep
-static/plots/*.png
+venv/
+.DS_Store
+.idea/

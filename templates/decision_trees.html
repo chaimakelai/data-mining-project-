@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+
+{% block title %}Arbres De Decision — CART & C4.5{% endblock %}
+
+{% macro tree_tab_panel(algo_key, title, criterion_text, description, algo_params, result, dataset_info, is_active) %}
+<section id="tab-{{ algo_key }}" class="tab-content {% if is_active %}active{% endif %}">
+    <div class="panel">
+        <div class="panel-header">
+            <div>
+                <h2 class="green-title">{{ title }}</h2>
+                <p class="muted">{{ description }}</p>
+            </div>
+            <span class="criterion-badge">{{ criterion_text }}</span>
+        </div>
+
+        <form method="POST" action="{{ url_for('arbres_decision') }}" class="params-form">
+            <input type="hidden" name="model_type" value="{{ algo_key }}">
+
+            <div class="params-grid">
+                <div class="form-field">
+                    <label for="{{ algo_key }}-max-depth">
+                        Profondeur de l'arbre
+                    </label>
+                    <input id="{{ algo_key }}-max-depth" type="number" name="max_depth" min="1"
+                        value="{{ algo_params.max_depth }}" required>
+                    {% if result %}
+                    <small class="field-hint">
+                        Profondeur maximale possible = <strong>{{ result.max_possible_depth }}</strong>
+                    </small>
+                    {% endif %}
+                </div>
+
+                <div class="form-field">
+                    <label for="{{ algo_key }}-min-split">
+                        Min-échantillons split
+                    </label>
+                    <input id="{{ algo_key }}-min-split" type="number" name="min_samples_split" min="2"
+                        value="{{ algo_params.min_samples_split }}" required>
+                </div>
+
+                <div class="form-field">
+                    <label for="{{ algo_key }}-random-state">
+                        Graine aléatoire
+                    </label>
+                    <input id="{{ algo_key }}-random-state" type="number" name="random_state"
+                        value="{{ algo_params.random_state }}" required>
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="primary-button" {% if not dataset_info.has_dataset %}disabled{% endif %}>
+                    Entraîner {{ 'CART' if algo_key == 'cart' else 'C4.5' }}
+                </button>
+                {% if not dataset_info.has_dataset %}
+                <span class="muted">En attente d'un dataset chargé et prétraité.</span>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+
+    {% if result %}
+    <div class="panel summary-panel">
+        <h3 class="green-title">Paramètres appliqués &amp; structure de l'arbre</h3>
+        <div class="info-pills">
+            <span><strong>Critère :</strong> {{ result.criterion }}</span>
+            <span><strong>Profondeur max possible :</strong> {{ result.max_possible_depth }}</span>
+            <span><strong>Profondeur effective :</strong> {{ result.actual_depth }}</span>
+            <span><strong>Nombre de feuilles :</strong> {{ result.n_leaves }}</span>
+            <span><strong>Train / Test :</strong> {{ result.train_count }} / {{ result.test_count }}</span>
+        </div>
+    </div>
+
+    <div class="panel chart-panel">
+        <h3 class="green-title">Arbre de décision généré ({{ result.algo_label }})</h3>
+        <div class="image-scroll">
+            <img src="{{ result.tree_image }}" alt="Arbre de décision {{ result.algo_label }}">
+        </div>
+    </div>
+    {% endif %}
+</section>
+{% endmacro %}
+
+{% block content %}
+<div class="page-header-block">
+    <p class="eyebrow">Classification par Arbres de Décision</p>
+    <h1 class="green-title">Arbres De Decision</h1>
+
+    <div class="dataset-toolbar">
+        <form method="POST" action="{{ url_for('select_dataset') }}" class="toolbar-field">
+            <label for="dataset-select">Fichier chargé</label>
+            <select id="dataset-select" name="dataset_name" onchange="this.form.submit()" {% if not dataset_info.has_dataset %}disabled{% endif %}>
+                {% if dataset_info.has_dataset %}
+                    {% for file in dataset_info.available_files %}
+                    <option value="{{ file }}" {% if dataset_info.filename==file %}selected{% endif %}>
+                        {{ file }}
+                    </option>
+                    {% endfor %}
+                {% else %}
+                    <option value="">Aucun fichier chargé</option>
+                {% endif %}
+            </select>
+        </form>
+
+        <form method="POST" action="{{ url_for('set_target') }}" class="toolbar-field">
+            <label for="target-select">Variable cible (y)</label>
+            <select id="target-select" name="target_col" onchange="this.form.submit()" {% if not dataset_info.has_dataset %}disabled{% endif %}>
+                {% if dataset_info.has_dataset %}
+                    {% for col in dataset_info.columns %}
+                    <option value="{{ col }}" {% if dataset_info.target_col==col %}selected{% endif %}>
+                        {{ col }}
+                    </option>
+                    {% endfor %}
+                {% else %}
+                    <option value="">Aucune variable</option>
+                {% endif %}
+            </select>
+        </form>
+    </div>
+</div>
+
+<nav class="tabs" aria-label="Modèles d'arbres de décision">
+    <button type="button" class="tab-button {% if active_tab == 'cart' %}active{% endif %}" data-tab="tab-cart">
+        CART
+    </button>
+    <button type="button" class="tab-button {% if active_tab == 'c45' %}active{% endif %}" data-tab="tab-c45">
+        C4.5
+    </button>
+</nav>
+
+{{ tree_tab_panel(
+'cart',
+'Modèle CART',
+'criterion = "gini"',
+"Utilise l'indice d'impureté de Gini pour construire un arbre binaire.",
+params.cart,
+results.cart,
+dataset_info,
+active_tab == 'cart'
+) }}
+
+{{ tree_tab_panel(
+'c45',
+'Modèle C4.5',
+'criterion = "entropy"',
+"Utilise l'entropie et le gain d'information pour sélectionner les attributs.",
+params.c45,
+results.c45,
+dataset_info,
+active_tab == 'c45'
+) }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const tabButtons = document.querySelectorAll(".tab-button");
+    const tabContents = document.querySelectorAll(".tab-content");
+
+    tabButtons.forEach((button) => {
+        button.addEventListener("click", () => {
+            const targetId = button.dataset.tab;
+            tabButtons.forEach((item) => item.classList.remove("active"));
+            tabContents.forEach((section) => section.classList.remove("active"));
+            button.classList.add("active");
+            const targetSection = document.getElementById(targetId);
+            if (targetSection) {
+                targetSection.classList.add("active");
+            }
+        });
+    });
+</script>
+{% endblock %}
