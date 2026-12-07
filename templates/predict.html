@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Évaluation et Prédiction</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+<style>
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: 'Poppins', 'Segoe UI', sans-serif;
+    background: #ffffff;
+    color: #333;
+}
+
+.container {
+    width: 94%;
+    max-width: 1250px;
+    margin: 35px auto;
+}
+
+header {
+    margin-bottom: 30px;
+}
+
+header h1 {
+    color: #187747;
+    font-size: 28px;
+    font-weight: 700;
+    margin-bottom: 8px;
+}
+
+header p {
+    color: #888;
+    font-size: 14px;
+}
+
+/* NAVIGATION PRINCIPALE */
+
+.main-tabs {
+    display: flex;
+    gap: 12px;
+    padding: 10px;
+    background: #f4f8f5;
+    border: 1px solid #e2ece5;
+    border-radius: 14px;
+    margin-bottom: 30px;
+}
+
+.main-tab {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 17px;
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    color: #557064;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.25s;
+}
+
+.main-tab i {
+    font-size: 21px;
+}
+
+.main-tab:hover:not(.active) {
+    background: #e8f2eb;
+    color: #187747;
+}
+
+.main-tab.active {
+    background: #187747;
+    color: white;
+    box-shadow: 0 4px 10px rgba(24,119,71,0.15);
+}
+
+/* PAGES */
+
+.page {
+    display: none;
+    animation: fadeIn 0.3s ease;
+}
+
+.page.active {
+    display: block;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+h2 {
+    color: #187747;
+    font-size: 23px;
+    margin-bottom: 22px;
+    font-weight: 600;
+}
+
+h3 {
+    color: #187747;
+    font-size: 17px;
+    margin-bottom: 17px;
+    font-weight: 600;
+}
+
+/* CARDS */
+
+.card {
+    background: white;
+    border: 1px solid #e3ece6;
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 22px;
+    box-shadow: 0 3px 12px rgba(0,0,0,0.035);
+}
+
+/* METRICS */
+
+.metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 17px;
+    margin-bottom: 25px;
+}
+
+.metric {
+    background: white;
+    border: 1px solid #e3ece6;
+    border-radius: 11px;
+    padding: 22px;
+    transition: 0.25s;
+}
+
+.metric:hover {
+    border-color: #187747;
+    transform: translateY(-3px);
+}
+
+.metric p {
+    color: #888;
+    font-size: 13px;
+    margin-bottom: 12px;
+}
+
+.metric strong {
+    color: #187747;
+    font-size: 27px;
+    font-weight: 700;
+}
+
+/* EVALUATION NAVIGATION */
+
+.eval-tabs {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    padding: 10px;
+    background: #f4f8f5;
+    border: 1px solid #e2ece5;
+    border-radius: 14px;
+    margin-bottom: 25px;
+    overflow-x: auto;
+}
+
+.eval-tab {
+    flex: 1;
+    min-width: 100px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 13px 10px;
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    color: #557064;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: 0.25s;
+}
+
+.eval-tab i {
+    font-size: 17px;
+}
+
+.eval-tab:hover:not(.active) {
+    background: #e8f2eb;
+    color: #187747;
+}
+
+.eval-tab.active {
+    background: #187747;
+    color: white;
+    box-shadow: 0 4px 10px rgba(24,119,71,0.15);
+}
+
+/* EVALUATION CONTENT */
+
+.eval-content {
+    display: none;
+    animation: fadeIn 0.3s ease;
+}
+
+.eval-content.active {
+    display: block;
+}
+
+/* TABLES */
+
+.table-container {
+    width: 100%;
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 550px;
+    margin-top: 12px;
+}
+
+th, td {
+    padding: 14px;
+    text-align: center;
+    border-bottom: 1px solid #e8eee9;
+    font-size: 13px;
+}
+
+th {
+    background: #f0f7f2;
+    color: #187747;
+    font-weight: 600;
+}
+
+td {
+    color: #555;
+}
+
+/* PREDICTION SUB TABS */
+
+.sub-tabs {
+    display: flex;
+    gap: 12px;
+    padding: 10px;
+    background: #f4f8f5;
+    border: 1px solid #e2ece5;
+    border-radius: 14px;
+    margin-bottom: 25px;
+}
+
+.sub-tab {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 15px 12px;
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    color: #557064;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.25s;
+}
+
+.sub-tab i {
+    font-size: 19px;
+}
+
+.sub-tab.active {
+    background: #187747;
+    color: white;
+    box-shadow: 0 4px 10px rgba(24,119,71,0.15);
+}
+
+.sub-tab:hover:not(.active) {
+    background: #e8f2eb;
+    color: #187747;
+}
+
+.sub-page {
+    display: none;
+    animation: fadeIn 0.3s ease;
+}
+
+.sub-page.active {
+    display: block;
+}
+
+/* FORMS */
+
+.form-group {
+    margin-bottom: 20px;
+}
+
+label {
+    display: block;
+    color: #444;
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 9px;
+}
+
+input, select {
+    width: 100%;
+    padding: 13px;
+    border: 1px solid #dce6df;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+    background: white;
+}
+
+input:focus, select:focus {
+    border-color: #187747;
+    box-shadow: 0 0 0 2px rgba(24,119,71,0.08);
+}
+
+input[type="file"] {
+    background: #f8fbf9;
+}
+
+.hint {
+    color: #888;
+    font-size: 12px;
+    margin-top: 7px;
+    line-height: 1.6;
+}
+
+/* BUTTONS */
+
+.btn {
+    background: #187747;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 13px 25px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.25s;
+}
+
+.btn:hover {
+    background: #105b35;
+    transform: translateY(-1px);
+}
+
+.btn:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+    transform: none;
+}
+
+/* RESULTS */
+
+.result {
+    display: none;
+    background: #f0f7f2;
+    border-left: 4px solid #187747;
+    border-radius: 7px;
+    padding: 18px;
+    margin-top: 20px;
+    color: #187747;
+    font-size: 14px;
+    line-height: 1.8;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.download-links {
+    display: none;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 18px;
+}
+
+.download-links a {
+    text-decoration: none;
+    color: #187747;
+    border: 1px solid #187747;
+    padding: 11px 17px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    transition: 0.2s;
+}
+
+.download-links a:hover {
+    background: #187747;
+    color: white;
+}
+
+.status {
+    color: #888;
+    font-size: 12px;
+    margin-top: 12px;
+}
+
+/* RESPONSIVE */
+
+@media(max-width: 650px) {
+
+    .container {
+        width: 95%;
+        margin: 22px auto;
+    }
+
+    header h1 {
+        font-size: 22px;
+    }
+
+    .main-tab {
+        flex-direction: column;
+        gap: 7px;
+        font-size: 12px;
+        padding: 12px 5px;
+    }
+
+    .eval-tabs {
+        justify-content: flex-start;
+    }
+
+    .eval-tab {
+        min-width: 95px;
+        flex-direction: column;
+        gap: 6px;
+        padding: 12px 8px;
+        font-size: 11px;
+    }
+
+    .sub-tab {
+        flex-direction: column;
+        gap: 7px;
+        font-size: 12px;
+        padding: 12px 5px;
+    }
+
+    .card {
+        padding: 17px;
+    }
+
+    h2 {
+        font-size: 20px;
+    }
+
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<header>
+    <h1>Évaluation et Prédiction</h1>
+    <p>Analyse des performances et prédiction avec les modèles de classification</p>
+</header>
+
+<!-- NAVIGATION PRINCIPALE -->
+
+<div class="main-tabs">
+
+    <button type="button" class="main-tab active" data-page="evaluation">
+        <i class="fa-solid fa-chart-column"></i>
+        <span>Évaluation</span>
+    </button>
+
+    <button type="button" class="main-tab" data-page="prediction">
+        <i class="fa-solid fa-wand-magic-sparkles"></i>
+        <span>Prédiction</span>
+    </button>
+
+</div>
+
+<!-- SECTION EVALUATION -->
+
+<section class="page active" id="evaluation">
+
+<h2>Évaluation des modèles</h2>
+
+<div class="metrics">
+
+    <div class="metric">
+        <p>Accuracy</p>
+        <strong id="accuracyValue">--</strong>
+    </div>
+
+    <div class="metric">
+        <p>Precision</p>
+        <strong id="precisionValue">--</strong>
+    </div>
+
+    <div class="metric">
+        <p>Recall</p>
+        <strong id="recallValue">--</strong>
+    </div>
+
+    <div class="metric">
+        <p>F1-score</p>
+        <strong id="f1Value">--</strong>
+    </div>
+
+</div>
+
+<div class="eval-tabs">
+
+    <button type="button" class="eval-tab active" data-eval="comparison">
+        <i class="fa-solid fa-chart-pie"></i>
+        <span>Comparaison</span>
+    </button>
+
+    <button type="button" class="eval-tab" data-eval="confusion">
+        <i class="fa-solid fa-table-cells"></i>
+        <span>Matrice</span>
+    </button>
+
+    <button type="button" class="eval-tab" data-eval="roc">
+        <i class="fa-solid fa-chart-line"></i>
+        <span>ROC / AUC</span>
+    </button>
+
+    <button type="button" class="eval-tab" data-eval="parameters">
+        <i class="fa-solid fa-sliders"></i>
+        <span>Paramètres</span>
+    </button>
+
+</div>
+
+<!-- COMPARAISON -->
+
+<div class="eval-content active" id="comparison">
+
+    <div class="card">
+
+        <h3>Comparaison des modèles</h3>
+
+        <div class="table-container">
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Modèle</th>
+                        <th>Accuracy</th>
+                        <th>Precision</th>
+                        <th>Recall</th>
+                        <th>F1-score</th>
+                    </tr>
+                </thead>
+
+                <tbody id="evaluationTable">
+                    <tr>
+                        <td colspan="5">
+                            Les résultats seront affichés après l'évaluation.
+                        </td>
+                    </tr>
+                </tbody>
+
+            </table>
+
+        </div>
+
+        <p class="status" id="evaluationStatus"></p>
+
+    </div>
+
+</div>
+
+<!-- MATRICE -->
+
+<div class="eval-content" id="confusion">
+
+    <div class="card">
+
+        <h3>Matrice de confusion</h3>
+
+        <div class="table-container">
+
+            <table id="confusionTable">
+                <tbody>
+                    <tr>
+                        <td>
+                            Les résultats apparaîtront après l'évaluation.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+
+        </div>
+
+    </div>
+
+</div>
+
+<!-- ROC -->
+
+<div class="eval-content" id="roc">
+
+    <div class="card">
+
+        <h3>Courbe ROC et AUC</h3>
+
+        <div id="rocResult">
+            Les résultats ROC et AUC apparaîtront après l'évaluation.
+        </div>
+
+    </div>
+
+</div>
+
+<!-- PARAMETRES -->
+
+<div class="eval-content" id="parameters">
+
+    <div class="card">
+
+        <h3>Analyse des paramètres</h3>
+
+        <div class="form-group">
+
+            <p>
+                <strong>KNN :</strong>
+                Precision selon les différentes valeurs de K.
+            </p>
+
+            <div id="knnCurve">
+                <p class="hint">
+                    La courbe de précision selon K apparaîtra après l'analyse.
+                </p>
+            </div>
+
+        </div>
+
+        <hr style="border:0; border-top:1px solid #e8eee9; margin:22px 0;">
+
+        <div class="form-group">
+
+            <p>
+                <strong>C4.5 et CART :</strong>
+                Precision selon la profondeur de l'arbre.
+            </p>
+
+            <div id="treeCurve">
+                <p class="hint">
+                    Les courbes de précision selon la profondeur apparaîtront après l'analyse.
+                </p>
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+</section>
+
+<!-- SECTION PREDICTION -->
+
+<section class="page" id="prediction">
+
+<h2>Prédiction</h2>
+
+<div class="sub-tabs">
+
+    <button type="button" class="sub-tab active" data-subpage="single">
+        <i class="fa-solid fa-user"></i>
+        <span>Une seule observation</span>
+    </button>
+
+    <button type="button" class="sub-tab" data-subpage="file">
+        <i class="fa-solid fa-file-excel"></i>
+        <span>Fichier complet</span>
+    </button>
+
+</div>
+
+<!-- PREDICTION SINGLE -->
+
+<div class="sub-page active" id="single">
+
+    <div class="card">
+
+        <h3>Prédiction d'une seule observation</h3>
+
+        <div class="form-group">
+
+            <label for="singleModel">
+                Choisir un modèle :
+            </label>
+
+            <select id="singleModel">
+
+                <option value="knn">KNN</option>
+                <option value="naive_bayes">Naive Bayes</option>
+                <option value="c45">C4.5</option>
+                <option value="cart">CART</option>
+
+            </select>
+
+        </div>
+
+        <div id="featureFields">
+
+            <p class="hint">
+                Les caractéristiques seront disponibles après la connexion avec le Backend Flask.
+            </p>
+
+        </div>
+
+        <button type="button" class="btn" id="singlePredictBtn">
+            Lancer la prédiction
+        </button>
+
+        <div class="result" id="singleResult"></div>
+
+    </div>
+
+</div>
+
+<!-- PREDICTION FILE -->
+
+<div class="sub-page" id="file">
+
+    <div class="card">
+
+        <h3>Prédiction d'un fichier complet</h3>
+
+        <form id="fileForm">
+
+            <div class="form-group">
+
+                <label for="fileModel">
+                    Choisir un modèle :
+                </label>
+
+                <select id="fileModel" required>
+
+                    <option value="knn">KNN</option>
+                    <option value="naive_bayes">Naive Bayes</option>
+                    <option value="c45">C4.5</option>
+                    <option value="cart">CART</option>
+
+                </select>
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="dataFile">
+                    Importer un fichier :
+                </label>
+
+                <input
+                    type="file"
+                    id="dataFile"
+                    accept=".csv,.xlsx,.xls"
+                    required
+                >
+
+                <p class="hint">
+                    Formats acceptés : CSV, XLSX et XLS.
+                </p>
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="targetColumn">
+                    Nom de la colonne cible (facultatif) :
+                </label>
+
+                <input
+                    type="text"
+                    id="targetColumn"
+                    placeholder="Exemple : Classe"
+                >
+
+                <p class="hint">
+                    Saisissez le nom de la colonne contenant
+                    les valeurs réelles si elle existe.
+                    Laissez vide si votre fichier ne contient
+                    pas de colonne cible.
+                </p>
+
+            </div>
+
+            <button type="submit" class="btn" id="filePredictBtn">
+                Lancer la prédiction
+            </button>
+
+        </form>
+
+        <div class="result" id="fileResult"></div>
+
+        <div class="download-links" id="downloadLinks">
+
+            <a id="csvDownload" href="#" download>
+                Télécharger le fichier CSV
+            </a>
+
+            <a id="excelDownload" href="#" download>
+                Télécharger le fichier Excel
+            </a>
+
+        </div>
+
+        <div class="card" id="fileMetrics"
+             style="display:none; margin-top:22px;">
+
+            <h3>Évaluation des prédictions</h3>
+
+            <div id="fileMetricsContent"></div>
+
+        </div>
+
+    </div>
+
+</div>
+
+</section>
+
+</div>
+
+<!-- JAVASCRIPT -->
+
+<script>
+
+// =====================================
+// 1. NAVIGATION PRINCIPALE
+// =====================================
+
+document.querySelectorAll(".main-tab").forEach(button => {
+
+    button.addEventListener("click", function() {
+
+        document.querySelectorAll(".main-tab").forEach(tab => {
+            tab.classList.remove("active");
+        });
+
+        document.querySelectorAll(".page").forEach(page => {
+            page.classList.remove("active");
+        });
+
+        this.classList.add("active");
+
+        document.getElementById(this.dataset.page)
+            .classList.add("active");
+
+    });
+
+});
+
+
+// =====================================
+// 2. NAVIGATION EVALUATION
+// =====================================
+
+document.querySelectorAll(".eval-tab").forEach(button => {
+
+    button.addEventListener("click", function() {
+
+        document.querySelectorAll(".eval-tab").forEach(tab => {
+            tab.classList.remove("active");
+        });
+
+        document.querySelectorAll(".eval-content").forEach(content => {
+            content.classList.remove("active");
+        });
+
+        this.classList.add("active");
+
+        document.getElementById(this.dataset.eval)
+            .classList.add("active");
+
+    });
+
+});
+
+
+// =====================================
+// 3. NAVIGATION PREDICTION
+// =====================================
+
+document.querySelectorAll(".sub-tab").forEach(button => {
+
+    button.addEventListener("click", function() {
+
+        document.querySelectorAll(".sub-tab").forEach(tab => {
+            tab.classList.remove("active");
+        });
+
+        document.querySelectorAll(".sub-page").forEach(page => {
+            page.classList.remove("active");
+        });
+
+        this.classList.add("active");
+
+        document.getElementById(this.dataset.subpage)
+            .classList.add("active");
+
+    });
+
+});
+
+
+// =====================================
+// 4. CHARGEMENT DES CARACTERISTIQUES
+// =====================================
+
+async function loadFeatures() {
+
+    const container = document.getElementById("featureFields");
+
+    try {
+
+        const response = await fetch("/api/features");
+
+        if (!response.ok) {
+            throw new Error("Caractéristiques indisponibles");
+        }
+
+        const data = await response.json();
+
+        container.innerHTML = "";
+
+        if (!data.features || data.features.length === 0) {
+
+            container.innerHTML =
+                '<p class="hint">Les caractéristiques seront disponibles après l’intégration des données Training.</p>';
+
+            return;
+        }
+
+        data.features.forEach(feature => {
+
+            const group = document.createElement("div");
+
+            group.className = "form-group";
+
+            const label = document.createElement("label");
+
+            label.textContent = feature;
+
+            const input = document.createElement("input");
+
+            input.type = "text";
+            input.name = feature;
+            input.dataset.feature = feature;
+            input.placeholder = "Entrer " + feature;
+            input.required = true;
+
+            group.appendChild(label);
+            group.appendChild(input);
+
+            container.appendChild(group);
+
+        });
+
+    } catch(error) {
+
+        container.innerHTML =
+            '<p class="hint">Impossible de charger les caractéristiques.</p>';
+
+    }
+
+}
+
+loadFeatures();
+
+
+// =====================================
+// 5. PREDICTION D'UNE OBSERVATION
+// =====================================
+
+document.getElementById("singlePredictBtn")
+.addEventListener("click", async function() {
+
+    const result = document.getElementById("singleResult");
+
+    result.style.display = "block";
+
+    result.textContent =
+        "La prédiction sera disponible après l'intégration des modèles entraînés.";
+
+});
+
+
+// =====================================
+// 6. PREDICTION D'UN FICHIER COMPLET
+// =====================================
+
+document.getElementById("fileForm")
+.addEventListener("submit", async function(e) {
+
+    e.preventDefault();
+
+    const fileInput = document.getElementById("dataFile");
+    const model = document.getElementById("fileModel").value;
+    const targetColumn = document.getElementById("targetColumn").value;
+
+    const result = document.getElementById("fileResult");
+    const button = document.getElementById("filePredictBtn");
+
+    const downloadLinks = document.getElementById("downloadLinks");
+
+    result.style.display = "block";
+    result.textContent = "Vérification du fichier...";
+
+    downloadLinks.style.display = "none";
+
+    document.getElementById("fileMetrics").style.display = "none";
+
+    if (!fileInput.files.length) {
+
+        result.textContent = "Veuillez choisir un fichier.";
+
+        return;
+    }
+
+    const formData = new FormData();
+
+    formData.append("file", fileInput.files[0]);
+    formData.append("model", model);
+    formData.append("targetColumn", targetColumn);
+
+    button.disabled = true;
+    button.textContent = "Chargement...";
+
+    try {
+
+        const response = await fetch("/predict-file", {
+            method: "POST",
+            body: formData
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Une erreur est survenue.");
+        }
+
+        result.textContent =
+            "Fichier importé et vérifié avec succès !" +
+            "\n\nModèle : " + data.model +
+            "\nFichier : " + data.filename +
+            "\nNombre de lignes : " + data.rows +
+            "\nNombre de colonnes : " + data.columns +
+            "\nCaractéristiques : " + data.features.join(", ") +
+            "\n\nEn attente des modèles entraînés pour effectuer les prédictions.";
+
+    } catch(error) {
+
+        result.textContent = "Erreur : " + error.message;
+
+    } finally {
+
+        button.disabled = false;
+        button.textContent = "Lancer la prédiction";
+
+    }
+
+});
+
+</script>
+
+</body>
+</html>
