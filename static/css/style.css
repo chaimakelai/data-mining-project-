@@ -1,0 +1,615 @@
+.split-section {
+  max-width: 960px;
+  margin: 2rem auto;
+  padding: 0 1rem;
+}
+
+.split-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 1.5rem;
+}
+
+.split-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.split-header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.split-badge {
+  background: #eff6ff;
+  color: #1d4ed8;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.split-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+}
+
+.split-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.split-field label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.split-field select,
+.split-field input[type="number"] {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.95rem;
+}
+
+.split-checkbox {
+  justify-content: flex-end;
+  padding-bottom: 0.35rem;
+}
+
+.split-checkbox label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.split-actions {
+  margin-top: 1.25rem;
+}
+
+.btn-split {
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.65rem 1.15rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-split:hover {
+  background: #1d4ed8;
+}
+
+.split-stats {
+  margin-top: 1.5rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.75rem;
+}
+
+.split-stat-item {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.split-stat-item span {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.split-stat-item strong {
+  font-size: 1.15rem;
+}
+
+.split-preview {
+  margin-top: 1.5rem;
+}
+
+.split-preview h3 {
+  font-size: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.split-table-wrap {
+  overflow-x: auto;
+}
+
+.split-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.split-table-wrap th,
+.split-table-wrap td {
+  border: 1px solid #e2e8f0;
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+}
+
+.split-table-wrap th {
+  background: #f1f5f9;
+}
+
+
+/* valeurs manquantes */
+.impute-section {
+  max-width: 960px;
+  margin: 2rem auto;
+  padding: 0 1rem;
+}
+
+.impute-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 1.5rem;
+}
+
+.impute-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.impute-header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.impute-badge {
+  background: #ecfdf5;
+  color: #047857;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.impute-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.impute-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.impute-field label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.impute-field select {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.95rem;
+  background: #ffffff;
+}
+
+.impute-hint {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.impute-actions {
+  margin-top: 1.25rem;
+}
+
+.btn-impute {
+  background: #0f766e;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.65rem 1.15rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-impute:hover {
+  background: #115e59;
+}
+
+.impute-stats {
+  margin-top: 1.5rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+}
+
+.impute-stat-item {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.impute-stat-item span {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.impute-stat-item strong {
+  font-size: 1rem;
+}
+
+.impute-preview {
+  margin-top: 1.5rem;
+}
+
+.impute-preview h3 {
+  font-size: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.impute-table-wrap {
+  overflow-x: auto;
+}
+
+.impute-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.impute-table-wrap th,
+.impute-table-wrap td {
+  border: 1px solid #e2e8f0;
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+}
+
+.impute-table-wrap th {
+  background: #f1f5f9;
+}
+
+
+/* encodage des colonnes catégorielles */
+<section class="encode-section">
+  <div class="encode-card">
+    <div class="encode-header">
+      <h2>Encodage de la cible catégorielle</h2>
+      {% if encode_info and encode_info.methode %}
+        <span class="encode-badge">{{ encode_info.methode }}</span>
+      {% endif %}
+    </div>
+
+    <form action="{{ url_for('preprocess') }}" method="POST" class="encode-form">
+      <input type="hidden" name="action" value="encode_target">
+
+      <div class="encode-grid">
+        <div class="encode-field encode-checkbox">
+          <label for="ordonnee">
+            <input
+              type="checkbox"
+              id="ordonnee"
+              name="ordonnee"
+              value="true"
+              {% if encode_info and encode_info.methode == "label_encoding" %}checked{% endif %}
+            >
+            <span>Cible ordonnée (Label Encoding)</span>
+          </label>
+          <small class="encode-hint">Décoché = One-Hot Encoding (cible nominale).</small>
+        </div>
+
+        <div class="encode-field">
+          <label for="ordre_classes">Ordre personnalisé (optionnel, si ordonnée)</label>
+          <input
+            type="text"
+            id="ordre_classes"
+            name="ordre"
+            placeholder="Ex: faible, moyen, eleve"
+            value="{{ ordre_text or '' }}"
+          >
+          <small class="encode-hint">Sépare les modalités par des virgules dans l'ordre croissant.</small>
+        </div>
+      </div>
+
+      <div class="encode-actions">
+        <button type="submit" class="btn-encode">Encoder la cible</button>
+      </div>
+    </form>
+
+    {% if encode_info %}
+      <div class="encode-result">
+        <p><strong>Méthode appliquée :</strong> {{ encode_info.methode }}</p>
+
+        {% if encode_info.mapping %}
+          <div class="encode-mapping">
+            <span>Correspondance (mapping) :</span>
+            <div class="encode-pills">
+              {% for classe, code in encode_info.mapping.items() %}
+                <span class="encode-pill">{{ classe }} → <strong>{{ code }}</strong></span>
+              {% endfor %}
+            </div>
+          </div>
+        {% endif %}
+
+        {% if encode_info.colonnes %}
+          <div class="encode-mapping">
+            <span>Colonnes One-Hot générées :</span>
+            <div class="encode-pills">
+              {% for col_enc in encode_info.colonnes %}
+                <span class="encode-pill">{{ col_enc }}</span>
+              {% endfor %}
+            </div>
+          </div>
+        {% endif %}
+      </div>
+
+      {% if target_preview_html %}
+        <div class="encode-preview">
+          <h3>Aperçu de `y_train` encodé</h3>
+          <div class="encode-table-wrap">
+            {{ target_preview_html | safe }}
+          </div>
+        </div>
+      {% endif %}
+    {% endif %}
+  </div>
+</section>
+
+/* detection des outliers */
+
+<section class="outliers-section">
+  <div class="outliers-card">
+    <div class="outliers-header">
+      <h2>Détection &amp; traitement des outliers (IQR)</h2>
+      {% if outliers_info and outliers_info.num_cols %}
+        <span class="outliers-badge">{{ outliers_info.num_cols | length }} col. numériques</span>
+      {% endif %}
+    </div>
+
+    <form action="{{ url_for('preprocess') }}" method="POST" class="outliers-form">
+      <input type="hidden" name="action" value="outliers">
+
+      <div class="outliers-grid">
+        <div class="outliers-field">
+          <label for="outliers_cols">Colonnes numériques (optionnel)</label>
+          <select id="outliers_cols" name="colonnes" multiple size="4">
+            {% for col in numeric_columns or feature_columns or columns or [] %}
+              <option
+                value="{{ col }}"
+                {% if outliers_info and col in outliers_info.num_cols %}selected{% endif %}
+              >
+                {{ col }}
+              </option>
+            {% endfor %}
+          </select>
+          <small class="outliers-hint">Laisse vide pour analyser toutes les colonnes numériques.</small>
+        </div>
+
+        <div class="outliers-field">
+          <label for="clip_train_idx">Index Train à clipper (fautes de frappe)</label>
+          <input
+            type="text"
+            id="clip_train_idx"
+            name="clip_train_idx"
+            placeholder="Ex: 12, 47"
+            value="{{ clip_train_text or '' }}"
+          >
+          <small class="outliers-hint">Les autres outliers détectés sont conservés/sauvegardés.</small>
+        </div>
+
+        <div class="outliers-field">
+          <label for="clip_test_idx">Index Test à clipper (optionnel)</label>
+          <input
+            type="text"
+            id="clip_test_idx"
+            name="clip_test_idx"
+            placeholder="Ex: 5, 19"
+            value="{{ clip_test_text or '' }}"
+          >
+          <small class="outliers-hint">Bornes `Q1 - 1.5*IQR` et `Q3 + 1.5*IQR` calculées sur `X_train`.</small>
+        </div>
+      </div>
+
+      <div class="outliers-actions">
+        <button type="submit" name="mode_outliers" value="detect" class="btn-outliers-secondary">
+          Détecter les outliers &amp; Boxplots
+        </button>
+        <button type="submit" name="mode_outliers" value="treat" class="btn-outliers-primary">
+          Appliquer le clipping IQR
+        </button>
+      </div>
+    </form>
+
+    {% if outliers_info %}
+      <div class="outliers-stats">
+        <div class="outliers-stat-item">
+          <span>Outliers Train détectés</span>
+          <strong>{{ outliers_info.nb_outliers_train }}</strong>
+          <small class="outliers-idx">Index : {{ outliers_info.outliers_train_idx or [] }}</small>
+        </div>
+        <div class="outliers-stat-item">
+          <span>Outliers Test détectés</span>
+          <strong>{{ outliers_info.nb_outliers_test }}</strong>
+          <small class="outliers-idx">Index : {{ outliers_info.outliers_test_idx or [] }}</small>
+        </div>
+        {% if outliers_info.nb_clippes_train is defined %}
+          <div class="outliers-stat-item">
+            <span>Clipped / Sauvegardés (Train)</span>
+            <strong>{{ outliers_info.nb_clippes_train }} / {{ outliers_info.nb_sauvegardes_train }}</strong>
+          </div>
+        {% endif %}
+        {% if outliers_info.nb_clippes_test is defined %}
+          <div class="outliers-stat-item">
+            <span>Clipped / Sauvegardés (Test)</span>
+            <strong>{{ outliers_info.nb_clippes_test }} / {{ outliers_info.nb_sauvegardes_test }}</strong>
+          </div>
+        {% endif %}
+      </div>
+
+      {% if outliers_info.lower_bound and outliers_info.upper_bound %}
+        <div class="outliers-bounds">
+          <h3>Bornes IQR (calculées sur Train)</h3>
+          <div class="outliers-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Colonne</th>
+                  <th>Borne basse (Q1 - 1.5×IQR)</th>
+                  <th>Borne haute (Q3 + 1.5×IQR)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for col in outliers_info.num_cols %}
+                  <tr>
+                    <td>{{ col }}</td>
+                    <td>{{ "%.4f"|format(outliers_info.lower_bound[col]) }}</td>
+                    <td>{{ "%.4f"|format(outliers_info.upper_bound[col]) }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      {% endif %}
+    {% endif %}
+
+    {% if boxplot_b64 %}
+      <div class="outliers-plot">
+        <h3>Boxplots</h3>
+        <img src="data:image/png;base64,{{ boxplot_b64 }}" alt="Boxplots des variables numériques">
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+
+/* la normalisation */
+
+<section class="scale-section">
+  <div class="scale-card">
+    <div class="scale-header">
+      <h2>Normalisation &amp; standardisation</h2>
+      {% if scale_info and scale_info.methode %}
+        <span class="scale-badge">{{ scale_info.methode }}</span>
+      {% endif %}
+    </div>
+
+    <form action="{{ url_for('preprocess') }}" method="POST" class="scale-form">
+      <input type="hidden" name="action" value="scale">
+
+      <div class="scale-grid">
+        <div class="scale-field">
+          <label for="scale_cols">Colonnes numériques à transformer</label>
+          <select id="scale_cols" name="num_cols" multiple size="4">
+            {% for col in numeric_columns or feature_columns or columns or [] %}
+              <option
+                value="{{ col }}"
+                {% if scale_info and col in scale_info.colonnes %}selected{% endif %}
+              >
+                {{ col }}
+              </option>
+            {% endfor %}
+          </select>
+          <small class="scale-hint">Laisse vide pour appliquer à toutes les colonnes numériques.</small>
+        </div>
+
+        <div class="scale-field">
+          <label for="scale_methode">Méthode</label>
+          {% set current_scale = scale_info.methode if scale_info else 'standard' %}
+          <select id="scale_methode" name="methode">
+            <option value="standard" {% if current_scale in ['standard', 'zscore', 'z-score'] %}selected{% endif %}>
+              StandardScaler (Z-score : moyenne ≈ 0, std ≈ 1)
+            </option>
+            <option value="minmax" {% if current_scale == 'minmax' %}selected{% endif %}>
+              MinMaxScaler (intervalle [0, 1])
+            </option>
+          </select>
+          <small class="scale-hint">Ajusté sur <code>X_train</code> uniquement, puis appliqué à <code>X_train</code> et <code>X_test</code>.</small>
+        </div>
+      </div>
+
+      <div class="scale-actions">
+        <button type="submit" class="btn-scale">Appliquer la transformation</button>
+      </div>
+    </form>
+
+    {% if scale_info and scale_info.colonnes %}
+      <div class="scale-stats-block">
+        <h3>Statistiques AVANT mise à l'échelle (Train)</h3>
+        <div class="scale-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Métrique</th>
+                {% for col in scale_info.colonnes %}
+                  <th>{{ col }}</th>
+                {% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for stat in ['min', 'max', 'mean', 'std'] %}
+                <tr>
+                  <td><strong>{{ stat }}</strong></td>
+                  {% for col in scale_info.colonnes %}
+                    <td>{{ scale_info.avant_train[col][stat] }}</td>
+                  {% endfor %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="scale-stats-block">
+        <h3>Statistiques APRÈS mise à l'échelle (Train)</h3>
+        <div class="scale-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Métrique</th>
+                {% for col in scale_info.colonnes %}
+                  <th>{{ col }}</th>
+                {% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for stat in ['min', 'max', 'mean', 'std'] %}
+                <tr>
+                  <td><strong>{{ stat }}</strong></td>
+                  {% for col in scale_info.colonnes %}
+                    <td>{{ scale_info.apres_train[col][stat] }}</td>
+                  {% endfor %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {% if scale_preview_html %}
+        <div class="scale-preview">
+          <h3>Aperçu de `X_train` normalisé / standardisé</h3>
+          <div class="scale-table-wrap">
+            {{ scale_preview_html | safe }}
+          </div>
+        </div>
+      {% endif %}
+    {% endif %}
+  </div>
+</section>
