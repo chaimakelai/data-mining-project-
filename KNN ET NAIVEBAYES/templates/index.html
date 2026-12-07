@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KNN et Naïve Bayes</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <main class="layout">
+    <aside class="side-panel">
+      <p class="sidebar-label">ALGORITHMS</p>
+      <div class="algorithm-link"><span class="dot"></span>KNN et Naïve Bayes</div>
+    </aside>
+
+    <section class="content">
+      <header>
+        <p class="eyebrow">CLASSIFICATION PAR KNN ET NAÏVE BAYES</p>
+        <h1>KNN et Naïve Bayes</h1>
+      </header>
+
+      <section class="upload-card">
+        <label class="file-field"><span>Fichier chargé</span><div class="file-value" id="dataset-name">Aucun fichier chargé</div></label>
+        <label class="target-file">Variable cible (y)<select id="target-column" required disabled><option>Chargez d'abord un dataset</option></select></label>
+        <label class="file-button">Choisir un CSV<input id="dataset-file" type="file" accept=".csv"></label>
+      </section>
+      <div id="dataset-info" class="dataset-info"></div>
+      <section id="variables-card" class="variables-card hidden">
+        <div><span>Variable cible <b>y</b></span><strong id="target-display">—</strong></div>
+        <div><span>Variables d’entrée <b>X</b></span><strong id="features-display">—</strong></div>
+      </section>
+
+      <nav class="tabs" aria-label="Choix de l'algorithme">
+        <button class="tab active" data-tab="knn">KNN</button>
+        <button class="tab" data-tab="naive_bayes">Naïve Bayes</button>
+      </nav>
+
+      <section class="form-card">
+        <form id="training-form">
+          <input type="hidden" id="algorithm" value="knn">
+          <div class="form-grid single-control">
+            <label>Pourcentage d'entraînement <strong id="percentage-value">80%</strong>
+              <input id="train-percentage" type="range" min="70" max="80" step="1" value="80">
+              <small>Jeu de test : <span id="test-percentage">20%</span></small>
+            </label>
+          </div>
+
+          <div id="knn-parameters" class="model-parameters">
+            <div class="section-title"><h3>Paramètres KNN</h3><p>KNN utilise la distance entre les observations. Les données numériques sont normalisées avant l'entraînement.</p></div>
+            <label class="small-field">Nombre de voisins <em>k</em>
+              <input id="k-value" type="number" min="1" step="2" value="5" required>
+              <small>Utilisez un entier impair : 1, 3, 5, 7…</small>
+            </label>
+          </div>
+
+          <div id="naive-bayes-parameters" class="model-parameters hidden">
+            <div class="section-title"><h3>Paramètres Naïve Bayes</h3><p>Choisissez le type adapté à vos données prétraitées.</p></div>
+            <label class="small-field">Type de modèle
+              <select id="nb-type"><option value="gaussian">GaussianNB — données numériques</option><option value="categorical">CategoricalNB — catégories encodées</option></select>
+            </label>
+          </div>
+
+          <button id="train-button" class="train-button" type="submit">Entraîner KNN</button>
+        </form>
+      </section>
+
+      <section id="result" class="result hidden" aria-live="polite"></section>
+      <p class="handoff">Les prédictions produites sont destinées au module d’évaluation et au module de prédiction du groupe.</p>
+    </section>
+  </main>
+
+  <script>
+    const tabs = document.querySelectorAll('.tab');
+    const algorithm = document.getElementById('algorithm');
+    const knnParameters = document.getElementById('knn-parameters');
+    const nbParameters = document.getElementById('naive-bayes-parameters');
+    const trainButton = document.getElementById('train-button');
+    const percentage = document.getElementById('train-percentage');
+    const percentageValue = document.getElementById('percentage-value');
+    const testPercentage = document.getElementById('test-percentage');
+    const target = document.getElementById('target-column');
+    const result = document.getElementById('result');
+    const variablesCard = document.getElementById('variables-card');
+    const targetDisplay = document.getElementById('target-display');
+    const featuresDisplay = document.getElementById('features-display');
+    let datasetColumns = [];
+
+    function updateVariableDisplay() {
+      const selected = target.value;
+      targetDisplay.textContent = selected || '—';
+      featuresDisplay.textContent = datasetColumns.filter(column => column !== selected).join(', ') || '—';
+    }
+    target.addEventListener('change', updateVariableDisplay);
+
+    tabs.forEach(tab => tab.addEventListener('click', () => {
+      tabs.forEach(button => button.classList.remove('active'));
+      tab.classList.add('active');
+      algorithm.value = tab.dataset.tab;
+      const isKnn = algorithm.value === 'knn';
+      knnParameters.classList.toggle('hidden', !isKnn);
+      nbParameters.classList.toggle('hidden', isKnn);
+      trainButton.textContent = isKnn ? 'Entraîner KNN' : 'Entraîner Naïve Bayes';
+      result.classList.add('hidden');
+    }));
+
+    percentage.addEventListener('input', () => {
+      percentageValue.textContent = `${percentage.value}%`;
+      testPercentage.textContent = `${100 - percentage.value}%`;
+    });
+
+    document.getElementById('dataset-file').addEventListener('change', async event => {
+      const file = event.target.files[0];
+      if (!file) return;
+      const form = new FormData(); form.append('dataset', file);
+      const response = await fetch('/api/load-dataset', {method: 'POST', body: form});
+      const data = await response.json();
+      if (!response.ok) return showResult(data.error, true);
+      document.getElementById('dataset-name').textContent = data.filename;
+      document.getElementById('dataset-info').textContent = `${data.rows} lignes · ${data.columns.length} colonnes`;
+      datasetColumns = data.columns;
+      target.innerHTML = data.columns.map(column => `<option value="${column}">${column}</option>`).join('');
+      target.disabled = false;
+      variablesCard.classList.remove('hidden');
+      updateVariableDisplay();
+      showResult('Dataset chargé. Choisissez la colonne cible et entraînez le modèle.', false);
+    });
+
+    document.getElementById('training-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const k = Number(document.getElementById('k-value').value);
+      if (algorithm.value === 'knn' && (k < 1 || k % 2 === 0)) return showResult('k doit être un nombre impair positif.', true);
+      trainButton.disabled = true; trainButton.textContent = 'Entraînement…';
+      const payload = {algorithm: algorithm.value, target_column: target.value, train_percentage: Number(percentage.value), k, model_type: document.getElementById('nb-type').value};
+      const response = await fetch('/api/train', {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+      const data = await response.json();
+      trainButton.disabled = false; trainButton.textContent = algorithm.value === 'knn' ? 'Entraîner KNN' : 'Entraîner Naïve Bayes';
+      if (!response.ok) return showResult(data.error, true);
+      showResult(`${data.message} ${data.train_rows} lignes utilisées pour l'entraînement et ${data.test_rows} lignes pour le test.`, false);
+      showModelVisualisation(data);
+      loadCharts(payload);
+    });
+
+    function showResult(message, isError) { result.textContent = message; result.className = `result ${isError ? 'error' : 'success'}`; }
+
+    function showModelVisualisation(data) {
+      let visualisation = document.getElementById('model-visualisation');
+      if (!visualisation) {
+        visualisation = document.createElement('section');
+        visualisation.id = 'model-visualisation';
+        visualisation.className = 'model-visualisation';
+        result.after(visualisation);
+      }
+      const parameterTags = Object.entries(data.model_parameters)
+        .map(([name, value]) => `<span class="parameter-tag"><b>${name}</b> : ${value}</span>`).join('');
+      visualisation.innerHTML = `
+        <div class="visual-card"><h3>Paramètres appliqués au modèle</h3><div class="parameter-tags">${parameterTags}<span class="parameter-tag"><b>Train / Test</b> : ${data.train_rows} / ${data.test_rows}</span></div></div>`;
+    }
+
+    async function loadCharts(payload) {
+      const charts = document.getElementById('charts');
+      if (payload.algorithm !== 'knn') {
+        if (charts) charts.remove();
+        return;
+      }
+      const response = await fetch('/api/k-curve', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+      const data = await response.json();
+      if (response.ok) showCharts(data.points);
+    }
+
+    function showCharts(kPoints) {
+      let charts = document.getElementById('charts');
+      if (!charts) { charts = document.createElement('section'); charts.id = 'charts'; charts.className = 'charts'; document.getElementById('model-visualisation').after(charts); }
+      charts.innerHTML = chartCard('Accuracy de KNN selon k', 'La courbe aide à choisir un nombre de voisins impair adapté au dataset.', kPoints.map(p => `k=${p.k}`), [{name:'KNN', color:'#e0aa3e', values:kPoints.map(p=>p.accuracy)}]);
+    }
+
+    function chartCard(title, description, labels, series) {
+      const width=880, height=270, left=64, right=28, top=28, bottom=44;
+      const values=series.flatMap(item=>item.values);
+      const min=Math.max(0, Math.min(...values)-.05), max=Math.min(1, Math.max(...values)+.025);
+      const y=value=>top+(max-value)*(height-top-bottom)/Math.max(max-min,.01);
+      const x=index=>left+index*(width-left-right)/Math.max(labels.length-1,1);
+      const ticks=[min,(min+max)/2,max];
+      const svg=`<svg viewBox="0 0 ${width} ${height}" class="chart-svg">${ticks.map(value=>`<g><line x1="${left}" x2="${width-right}" y1="${y(value)}" y2="${y(value)}"/><text x="4" y="${y(value)+4}">${(value*100).toFixed(2).replace('.',',')} %</text></g>`).join('')}${series.map(item=>`<g><polyline points="${item.values.map((value,index)=>`${x(index)},${y(value)}`).join(' ')}" stroke="${item.color}"/><g>${item.values.map((value,index)=>`<circle cx="${x(index)}" cy="${y(value)}" r="5" fill="${item.color}"/>`).join('')}</g></g>`).join('')}${labels.map((label,index)=>`<text x="${x(index)}" y="${height-12}" text-anchor="middle">${label}</text>`).join('')}</svg>`;
+      return `<article class="chart-card"><div class="chart-header"><div><p class="eyebrow">COMPARAISON</p><h2>${title}</h2><p>${description}</p></div><div class="chart-legend">${series.map(item=>`<span><i style="background:${item.color}"></i>${item.name}</span>`).join('')}</div></div>${svg}</article>`;
+    }
+  </script>
+</body>
+</html>
