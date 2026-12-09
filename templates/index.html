@@ -1,0 +1,370 @@
+{% extends "base.html" %}
+{% block title %}Import & Visualisation — Data Mining IHM{% endblock %}
+
+{% block content %}
+{% if summary %}
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">TON ESPACE D'ANALYSE</p>
+      <h1>Visualisation du dataset</h1>
+      <p class="subtitle">Fichier : <strong>{{ state.meta.filename }}</strong> ({{ state.meta.format }})</p>
+    </div>
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+      <a href="{{ url_for('main.index', import=1) }}" class="btn btn-lavender">Importer un autre fichier</a>
+      <a href="{{ url_for('main.preprocess') }}" class="btn">Prétraiter les données →</a>
+    </div>
+  </header>
+
+  <div class="kpi-row">
+    <div class="kpi-horizontal">
+      <span>Lignes</span>
+      <strong>{{ summary.rows }}</strong>
+    </div>
+    <div class="kpi-horizontal">
+      <span>Colonnes</span>
+      <strong>{{ summary.cols }}</strong>
+    </div>
+    <div class="kpi-horizontal">
+      <span>Doublons</span>
+      <strong>{{ summary.duplicates }}</strong>
+    </div>
+    <div class="kpi-horizontal">
+      <span>Manquantes</span>
+      <strong>{{ summary.total_missing }}</strong>
+    </div>
+  </div>
+
+  <form method="get" class="var-filter-bar" id="var-filter-form">
+    <input type="hidden" name="tab" id="active-tab-input" value="{{ active_tab }}">
+    <label for="var-select">Choisir une variable pour les graphiques :</label>
+    <select name="var" id="var-select">
+      <option value="all" {% if selected_var == 'all' %}selected{% endif %}>Toutes les variables</option>
+      {% for col in summary.columns %}
+        <option value="{{ col }}" {% if selected_var == col %}selected{% endif %}>{{ col }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-yellow">Afficher</button>
+  </form>
+
+  <nav class="tabs" role="tablist" aria-label="Sections de visualisation">
+    <button type="button" class="tab-btn {% if active_tab == 'apercu' %}active{% endif %}" data-tab="apercu">Aperçu</button>
+    <button type="button" class="tab-btn {% if active_tab == 'informations' %}active{% endif %}" data-tab="informations">Informations</button>
+    <button type="button" class="tab-btn {% if active_tab == 'statistiques' %}active{% endif %}" data-tab="statistiques">Statistiques</button>
+    <button type="button" class="tab-btn {% if active_tab == 'manquantes' %}active{% endif %}" data-tab="manquantes">Valeurs manquantes</button>
+    <button type="button" class="tab-btn {% if active_tab == 'doublons' %}active{% endif %}" data-tab="doublons">Doublons</button>
+    <button type="button" class="tab-btn {% if active_tab == 'histogrammes' %}active{% endif %}" data-tab="histogrammes">Histogrammes</button>
+    <button type="button" class="tab-btn {% if active_tab == 'distributions' %}active{% endif %}" data-tab="distributions">Distributions</button>
+    <button type="button" class="tab-btn {% if active_tab == 'correlation' %}active{% endif %}" data-tab="correlation">Corrélation</button>
+    <button type="button" class="tab-btn {% if active_tab == 'boxplot' %}active{% endif %}" data-tab="boxplot">Box Plot</button>
+  </nav>
+
+  <!-- 1. Aperçu -->
+  <section class="card tab-pane {% if active_tab != 'apercu' %}hidden{% endif %}" id="pane-apercu">
+    <div class="card-header">
+      <h3>Aperçu des 5 premières lignes</h3>
+      <span class="pill">{{ summary.rows }} lignes au total</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            {% for col in summary.columns %}
+              <th>{{ col }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in summary.preview_rows[:5] %}
+            <tr>
+              {% for col in summary.columns %}
+                <td>{{ row[col] }}</td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 2. Informations -->
+  <section class="card tab-pane {% if active_tab != 'informations' %}hidden{% endif %}" id="pane-informations">
+    <div class="card-header">
+      <h3>Informations sur les attributs (df.info / df.dtypes)</h3>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Attribut</th>
+            <th>Type Pandas</th>
+            <th>Nature</th>
+            <th>Non nuls</th>
+            <th>Manquants</th>
+            <th>Valeurs uniques</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in summary.columns_info %}
+            <tr>
+              <td><strong>{{ c.name }}</strong></td>
+              <td><code>{{ c.dtype }}</code></td>
+              <td><span class="pill">{{ c.role }}</span></td>
+              <td>{{ c.non_null }}</td>
+              <td>{{ c.null_count }}</td>
+              <td>{{ c.unique_count }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 3. Statistiques -->
+  <section class="card tab-pane {% if active_tab != 'statistiques' %}hidden{% endif %}" id="pane-statistiques">
+    <div class="card-header">
+      <h3>Statistiques &amp; 5 valeurs numériques (min, Q1, médiane, Q3, max)</h3>
+    </div>
+    {% if summary.five_values %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Attribut</th>
+              <th>Count</th>
+              <th>Moyenne</th>
+              <th>Écart-type</th>
+              <th>Min</th>
+              <th>Q1 (25%)</th>
+              <th>Médiane (50%)</th>
+              <th>Q3 (75%)</th>
+              <th>Max</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in summary.five_values %}
+              <tr>
+                <td>
+                  <strong>{{ s.column }}</strong>
+                  {% if s.is_binary %}<span class="pill warn">0/1</span>{% endif %}
+                </td>
+                <td>{{ s.count }}</td>
+                <td>{{ s.mean }}</td>
+                <td>{{ s.std }}</td>
+                <td>{{ s.min }}</td>
+                <td>{{ s.q1 }}</td>
+                <td>{{ s.median }}</td>
+                <td>{{ s.q3 }}</td>
+                <td>{{ s.max }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="card-desc">Aucune colonne numérique détectée.</p>
+    {% endif %}
+  </section>
+
+  <!-- 4. Valeurs manquantes -->
+  <section class="card tab-pane {% if active_tab != 'manquantes' %}hidden{% endif %}" id="pane-manquantes">
+    <div class="card-header">
+      <h3>Analyse des valeurs manquantes (df.isna().sum())</h3>
+      {% if summary.total_missing > 0 %}
+        <a href="{{ url_for('main.preprocess') }}" class="btn">Traiter dans Prétraitement →</a>
+      {% endif %}
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Attribut</th>
+            <th>Type</th>
+            <th>Valeurs manquantes</th>
+            <th>Pourcentage</th>
+            <th>État</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in summary.columns_info %}
+            <tr>
+              <td><strong>{{ c.name }}</strong></td>
+              <td><code>{{ c.dtype }}</code></td>
+              <td>{{ c.null_count }}</td>
+              <td>{{ c.null_pct }}%</td>
+              <td>
+                {% if c.null_count > 0 %}
+                  <span class="pill danger">À imputer</span>
+                {% else %}
+                  <span class="pill">Complet</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 5. Doublons -->
+  <section class="card tab-pane {% if active_tab != 'doublons' %}hidden{% endif %}" id="pane-doublons">
+    <div class="card-header">
+      <h3>Analyse des lignes en double (df.duplicated().sum())</h3>
+      {% if summary.duplicates > 0 %}
+        <a href="{{ url_for('main.preprocess') }}" class="btn">Supprimer dans Prétraitement →</a>
+      {% endif %}
+    </div>
+    {% if summary.duplicates == 0 %}
+      <div class="alert success" style="margin-bottom:0;">
+        Aucun doublon détecté dans le dataset (0 ligne dupliquée).
+      </div>
+    {% else %}
+      <div class="alert info">
+        <strong>{{ summary.duplicates }}</strong> ligne(s) dupliquée(s) détectée(s). Aperçu ci-dessous :
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              {% for col in summary.columns %}
+                <th>{{ col }}</th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in summary.duplicate_rows %}
+              <tr>
+                {% for col in summary.columns %}
+                  <td>{{ row[col] }}</td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </section>
+
+  <!-- 6. Histogrammes -->
+  <section class="card tab-pane {% if active_tab != 'histogrammes' %}hidden{% endif %}" id="pane-histogrammes">
+    <div class="card-header"><h3>Histogrammes des attributs numériques</h3></div>
+    {% if plots.histograms %}
+      <img class="plot-img" src="data:image/png;base64,{{ plots.histograms }}" alt="Histogrammes">
+    {% else %}
+      <p class="card-desc">Aucun histogramme disponible pour la sélection actuelle.</p>
+    {% endif %}
+  </section>
+
+  <!-- 7. Distributions -->
+  <section class="card tab-pane {% if active_tab != 'distributions' %}hidden{% endif %}" id="pane-distributions">
+    <div class="card-header"><h3>Distributions des variables</h3></div>
+    {% if plots.categorical %}
+      <img class="plot-img" src="data:image/png;base64,{{ plots.categorical }}" alt="Distributions" style="margin-bottom:18px;">
+    {% endif %}
+    {% if summary.categorical_details %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Attribut catégoriel</th>
+              <th>Modalités</th>
+              <th>Fréquences principales</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for cat in summary.categorical_details %}
+              <tr>
+                <td><strong>{{ cat.column }}</strong></td>
+                <td>{{ cat.unique_count }}</td>
+                <td>
+                  {% for item in cat.top_values %}
+                    <span class="pill">{{ item.value }}: {{ item.count }}</span>
+                  {% endfor %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </section>
+
+  <!-- 8. Corrélation -->
+  <section class="card tab-pane {% if active_tab != 'correlation' %}hidden{% endif %}" id="pane-correlation">
+    <div class="card-header"><h3>Matrice de corrélation</h3></div>
+    {% if plots.correlation %}
+      <img class="plot-img" src="data:image/png;base64,{{ plots.correlation }}" alt="Matrice de corrélation" style="max-width:780px; margin:auto;">
+    {% else %}
+      <p class="card-desc">Au moins deux colonnes numériques sont nécessaires pour tracer la matrice de corrélation.</p>
+    {% endif %}
+  </section>
+
+  <!-- 9. Box Plot -->
+  <section class="card tab-pane {% if active_tab != 'boxplot' %}hidden{% endif %}" id="pane-boxplot">
+    <div class="card-header"><h3>Box Plot et détection visuelle des outliers</h3></div>
+    {% if plots.boxplots %}
+      <img class="plot-img" src="data:image/png;base64,{{ plots.boxplots }}" alt="Box Plot">
+    {% else %}
+      <p class="card-desc">Aucun Box Plot disponible pour la sélection actuelle.</p>
+    {% endif %}
+  </section>
+
+{% else %}
+  <div class="hero-wrap">
+    <h1 class="hero-title">
+      Explore tes données
+      <span>en toute simplicité.</span>
+    </h1>
+    <p class="hero-subtitle">
+      Importe ton dataset pour consulter son aperçu, ses statistiques, le prétraiter étape par étape et entraîner tes modèles de classification.
+    </p>
+
+    <section class="upload-hero-card">
+      <div class="upload-icon-box">↑</div>
+      <h3>Importer un dataset</h3>
+      <p class="formats">Formats acceptés : CSV, Excel (.xlsx, .xls) et ARFF</p>
+
+      <form method="post" action="{{ url_for('main.index') }}" enctype="multipart/form-data">
+        <label class="file-picker-btn">
+          Choisir un fichier
+          <input type="file" name="dataset" id="hero-file-input" accept=".csv,.xlsx,.xls,.arff" required>
+        </label>
+        <span class="selected-file-label" id="hero-file-name">Aucun fichier sélectionné</span>
+        <button type="submit" class="btn">Importer et visualiser</button>
+      </form>
+
+      {% if show_upload and state and state.current_df is not none %}
+        <div style="margin-top:14px;">
+          <a href="{{ url_for('main.index') }}" style="font-size:12.5px; color:var(--lavender-ink); font-weight:700; text-decoration:none;">
+            ← Revenir au dataset actuel ({{ state.meta.filename }})
+          </a>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const heroInput = document.getElementById('hero-file-input');
+  const heroLabel = document.getElementById('hero-file-name');
+  if (heroInput && heroLabel) {
+    heroInput.addEventListener('change', () => {
+      heroLabel.textContent = heroInput.files[0] ? heroInput.files[0].name : 'Aucun fichier sélectionné';
+    });
+  }
+
+  const tabBtns = document.querySelectorAll('.tabs .tab-btn[data-tab]');
+  const tabPanes = document.querySelectorAll('.tab-pane');
+  const activeTabInput = document.getElementById('active-tab-input');
+
+  tabBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === target));
+      tabPanes.forEach(p => p.classList.toggle('hidden', p.id !== `pane-${target}`));
+      if (activeTabInput) activeTabInput.value = target;
+    });
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,543 @@
+{% extends "base.html" %}
+{% block title %}Prétraitement séquentiel — Data Mining IHM{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div>
+    <p class="eyebrow">ÉTAPE 2 · PIPELINE SÉQUENTIEL DE PRÉTRAITEMENT</p>
+    <h1>Prétraiter les données étape par étape</h1>
+    <p class="subtitle">Suivez les 6 étapes dans l'ordre pour nettoyer, transformer et préparer votre dataset avant la modélisation.</p>
+  </div>
+  <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+    <a href="{{ url_for('main.download_preprocessed') }}" class="btn btn-lavender">Télécharger CSV</a>
+    <form method="post" style="margin:0;">
+      <input type="hidden" name="action" value="reset">
+      <button type="submit" class="btn btn-danger">Réinitialiser</button>
+    </form>
+    <a href="{{ url_for('main.train_eval') }}" class="btn">Classification →</a>
+  </div>
+</header>
+
+<div class="kpi-row">
+  <div class="kpi-horizontal"><span>Lignes</span><strong>{{ summary.rows }}</strong></div>
+  <div class="kpi-horizontal"><span>Colonnes</span><strong>{{ summary.cols }}</strong></div>
+  <div class="kpi-horizontal"><span>Doublons</span><strong>{{ summary.duplicates }}</strong></div>
+  <div class="kpi-horizontal"><span>Manquantes</span><strong>{{ summary.total_missing }}</strong></div>
+  <div class="kpi-horizontal"><span>Catégorielles</span><strong>{{ cat_cols|length }}</strong></div>
+</div>
+
+<!-- Barre séquentielle des 6 étapes -->
+<nav class="tabs" aria-label="Étapes séquentielles de prétraitement">
+  <a href="{{ url_for('main.preprocess', step=1) }}" class="tab-btn {% if step == 1 %}active{% endif %}" style="text-decoration:none;">
+    1. Cible &amp; Colonnes {% if 1 in completed_steps %}✓{% endif %}
+  </a>
+  <a href="{{ url_for('main.preprocess', step=2) }}" class="tab-btn {% if step == 2 %}active{% endif %}" style="text-decoration:none;">
+    2. Doublons {% if summary.duplicates == 0 %}✓{% else %}({{ summary.duplicates }}){% endif %}
+  </a>
+  <a href="{{ url_for('main.preprocess', step=3) }}" class="tab-btn {% if step == 3 %}active{% endif %}" style="text-decoration:none;">
+    3. Manquantes {% if summary.total_missing == 0 %}✓{% else %}({{ summary.total_missing }}){% endif %}
+  </a>
+  <a href="{{ url_for('main.preprocess', step=4) }}" class="tab-btn {% if step == 4 %}active{% endif %}" style="text-decoration:none;">
+    4. Encodage {% if cat_cols|length == 0 %}✓{% else %}({{ cat_cols|length }}){% endif %}
+  </a>
+  <a href="{{ url_for('main.preprocess', step=5) }}" class="tab-btn {% if step == 5 %}active{% endif %}" style="text-decoration:none;">
+    5. Outliers IQR {% if total_outliers == 0 %}✓{% else %}({{ total_outliers }}){% endif %}
+  </a>
+  <a href="{{ url_for('main.preprocess', step=6) }}" class="tab-btn {% if step == 6 %}active{% endif %}" style="text-decoration:none;">
+    6. Normalisation {% if 6 in completed_steps %}✓{% endif %}
+  </a>
+</nav>
+
+<!-- ÉTAPE 1 : CIBLE, TYPES & COLONNES -->
+{% if step == 1 %}
+<section class="card">
+  <div class="card-header">
+    <div>
+      <p class="eyebrow">ÉTAPE 1 SUR 6</p>
+      <h3>Définir la cible, corriger les types &amp; nettoyer les colonnes</h3>
+    </div>
+    <span class="pill">Cible actuelle : {{ state.target_col }}</span>
+  </div>
+  <p class="card-desc">
+    Commencez par choisir la colonne cible (y), supprimer les colonnes inutiles (ex. identifiants, <code>Unnamed: 0</code>) et corriger les types mal reconnus.
+  </p>
+
+  <div class="grid-2" style="margin-bottom:18px;">
+    <form method="post" style="display:flex; gap:10px; align-items:end;">
+      <input type="hidden" name="step" value="1">
+      <input type="hidden" name="action" value="set_target">
+      <label class="field" style="flex:1;">
+        Variable cible (y) à prédire
+        <select name="target_col">
+          {% for col in summary.columns %}
+            <option value="{{ col }}" {% if col == state.target_col %}selected{% endif %}>{{ col }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="btn btn-lavender">Définir cible</button>
+    </form>
+
+    <form method="post" style="display:flex; gap:10px; align-items:end;">
+      <input type="hidden" name="step" value="1">
+      <input type="hidden" name="action" value="convert_type">
+      <label class="field" style="flex:1;">
+        Corriger le type d'une colonne
+        <select name="col_to_convert">
+          {% for c in summary.columns_info %}
+            <option value="{{ c.name }}">{{ c.name }} ({{ c.dtype }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field" style="width:135px;">
+        Type cible
+        <select name="target_type">
+          <option value="numeric">Numérique</option>
+          <option value="categorical">Catégoriel</option>
+        </select>
+      </label>
+      <button type="submit" class="btn btn-lavender">Convertir</button>
+    </form>
+  </div>
+
+  <form method="post">
+    <input type="hidden" name="step" value="1">
+    <input type="hidden" name="action" value="drop_columns">
+    <label class="field" style="margin-bottom:8px;">Supprimer des colonnes inutiles ou redondantes</label>
+    <div class="checkbox-grid">
+      {% for col in summary.columns %}
+        <label class="checkbox-item">
+          <input type="checkbox" name="cols_to_drop" value="{{ col }}"> {{ col }}
+        </label>
+      {% endfor %}
+    </div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:16px; flex-wrap:wrap;">
+      <button type="submit" class="btn btn-danger">Supprimer les colonnes cochées</button>
+      <a href="{{ url_for('main.preprocess', step=2) }}" class="btn">Étape suivante : Doublons →</a>
+    </div>
+  </form>
+</section>
+
+<!-- ÉTAPE 2 : DOUBLONS -->
+{% elif step == 2 %}
+<section class="card">
+  <div class="card-header">
+    <div>
+      <p class="eyebrow">ÉTAPE 2 SUR 6</p>
+      <h3>Détection et suppression des doublons</h3>
+    </div>
+    {% if summary.duplicates == 0 %}
+      <span class="pill">0 doublon</span>
+    {% else %}
+      <span class="pill warn">{{ summary.duplicates }} doublon(s) détecté(s)</span>
+    {% endif %}
+  </div>
+  <p class="card-desc">
+    Les lignes en double faussent l'apprentissage et la séparation Train/Test. Supprimez-les avant l'imputation des valeurs manquantes.
+  </p>
+
+  {% if summary.duplicates == 0 %}
+    <div class="alert success">Aucun doublon détecté dans le dataset courant.</div>
+  {% else %}
+    <div class="alert info">
+      <strong>{{ summary.duplicates }}</strong> ligne(s) dupliquée(s) seront retirées via <code>df.drop_duplicates()</code>.
+    </div>
+  {% endif %}
+
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px; flex-wrap:wrap;">
+    <a href="{{ url_for('main.preprocess', step=1) }}" class="btn btn-lavender">← Étape 1 : Cible &amp; Colonnes</a>
+    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+      {% if summary.duplicates > 0 %}
+        <form method="post" style="margin:0;">
+          <input type="hidden" name="step" value="2">
+          <input type="hidden" name="action" value="remove_duplicates">
+          <input type="hidden" name="advance" value="1">
+          <button type="submit" class="btn">Supprimer les doublons &amp; continuer →</button>
+        </form>
+      {% else %}
+        <a href="{{ url_for('main.preprocess', step=3) }}" class="btn">Étape suivante : Valeurs manquantes →</a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<!-- ÉTAPE 3 : VALEURS MANQUANTES -->
+{% elif step == 3 %}
+<section class="card">
+  <div class="card-header">
+    <div>
+      <p class="eyebrow">ÉTAPE 3 SUR 6</p>
+      <h3>Traitement des valeurs manquantes</h3>
+    </div>
+    {% if summary.total_missing == 0 %}
+      <span class="pill">Aucune valeur manquante</span>
+    {% else %}
+      <span class="pill danger">{{ summary.total_missing }} valeur(s) manquante(s)</span>
+    {% endif %}
+  </div>
+  <p class="card-desc">
+    Imputez d'abord les valeurs manquantes (médiane recommandée pour les données numériques, mode pour les catégorielles) avant l'encodage et la détection des outliers.
+  </p>
+
+  {% if missing_cols %}
+    <div class="table-wrap" style="margin-bottom:16px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Attribut</th>
+            <th>Type</th>
+            <th>Manquants</th>
+            <th>% Manquant</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in summary.columns_info if c.null_count > 0 %}
+            <tr>
+              <td><strong>{{ c.name }}</strong></td>
+              <td><span class="pill">{{ c.role }}</span></td>
+              <td>{{ c.null_count }}</td>
+              <td>{{ c.null_pct }}%</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <form method="post">
+      <input type="hidden" name="step" value="3">
+      <input type="hidden" name="action" value="impute_missing">
+      <input type="hidden" name="advance" value="1">
+      <label class="field" style="margin-bottom:8px;">Sélectionner les colonnes à traiter</label>
+      <div class="checkbox-grid" style="margin-bottom:14px;">
+        {% for c in summary.columns_info if c.null_count > 0 %}
+          <label class="checkbox-item">
+            <input type="checkbox" name="missing_cols" value="{{ c.name }}" checked>
+            {{ c.name }} ({{ c.role }} · {{ c.null_count }})
+          </label>
+        {% endfor %}
+      </div>
+      <label class="field" style="max-width:480px;">
+        Stratégie de traitement
+        <select name="missing_strategy">
+          <option value="median">Médiane — numériques (robuste aux outliers)</option>
+          <option value="mean">Moyenne — numériques</option>
+          <option value="mode">Mode — valeur la plus fréquente (catégorielles / discrètes)</option>
+          <option value="drop_rows">Supprimer les lignes contenant des manquants</option>
+        </select>
+      </label>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px; flex-wrap:wrap;">
+        <a href="{{ url_for('main.preprocess', step=2) }}" class="btn btn-lavender">← Étape 2 : Doublons</a>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="submit" class="btn">Appliquer l'imputation</button>
+          <a href="{{ url_for('main.preprocess', step=4) }}" class="btn btn-yellow">Passer à l'étape 4 →</a>
+        </div>
+      </div>
+    </form>
+  {% else %}
+    <div class="alert success">Aucune valeur manquante détectée dans le dataset.</div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px;">
+      <a href="{{ url_for('main.preprocess', step=2) }}" class="btn btn-lavender">← Étape 2 : Doublons</a>
+      <a href="{{ url_for('main.preprocess', step=4) }}" class="btn">Étape suivante : Encodage →</a>
+    </div>
+  {% endif %}
+</section>
+
+<!-- ÉTAPE 4 : ENCODAGE CATÉGORIEL -->
+{% elif step == 4 %}
+<section class="card">
+  <div class="card-header">
+    <div>
+      <p class="eyebrow">ÉTAPE 4 SUR 6</p>
+      <h3>Encodage des attributs catégoriels</h3>
+    </div>
+    {% if cat_cols|length == 0 %}
+      <span class="pill">Toutes les colonnes sont numériques</span>
+    {% else %}
+      <span class="pill warn">{{ cat_cols|length }} colonne(s) catégorielle(s)</span>
+    {% endif %}
+  </div>
+  <p class="card-desc">
+    Transformez les variables textuelles d'entrée (X) en valeurs numériques. Les colonnes binaires 0/1 créées par One-Hot Encoding seront automatiquement exclues de la détection d'outliers à l'étape 5.
+  </p>
+
+  {% if cat_cols %}
+    <form method="post">
+      <input type="hidden" name="step" value="4">
+      <input type="hidden" name="action" value="encode_categorical">
+      <input type="hidden" name="advance" value="1">
+      <label class="field" style="margin-bottom:8px;">Attributs catégoriels à encoder</label>
+      <div class="checkbox-grid" style="margin-bottom:14px;">
+        {% for col in cat_cols %}
+          <label class="checkbox-item">
+            <input type="checkbox" name="cat_cols" value="{{ col }}" {% if col != state.target_col %}checked{% endif %}>
+            {{ col }} {% if col == state.target_col %}<span class="pill">cible</span>{% endif %}
+          </label>
+        {% endfor %}
+      </div>
+
+      <div style="display:grid; gap:12px; max-width:520px;">
+        <label class="field">
+          Méthode d'encodage
+          <select name="encode_method" id="encode-method">
+            <option value="onehot">One-Hot Encoding (pd.get_dummies) — nominales sans ordre</option>
+            <option value="label">Label Encoding (LabelEncoder) — recommandé pour la cible uniquement</option>
+            <option value="ordinal">Ordinal Encoding (OrdinalEncoder) — 1 colonne avec ordre</option>
+          </select>
+        </label>
+        <label class="checkbox-item" id="onehot-opt">
+          <input type="checkbox" name="drop_first" checked> drop_first=True (éviter la colinéarité)
+        </label>
+        <label class="field hidden" id="ordinal-opt">
+          Ordre des catégories (séparées par des virgules, ex: Low, Medium, High)
+          <input type="text" name="ordinal_order" placeholder="Low, Medium, High">
+        </label>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px; flex-wrap:wrap;">
+        <a href="{{ url_for('main.preprocess', step=3) }}" class="btn btn-lavender">← Étape 3 : Manquantes</a>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="submit" class="btn">Encoder &amp; continuer →</button>
+          <a href="{{ url_for('main.preprocess', step=5) }}" class="btn btn-yellow">Passer à l'étape 5 →</a>
+        </div>
+      </div>
+    </form>
+  {% else %}
+    <div class="alert success">Aucun attribut catégoriel restant : toutes les colonnes sont numériques.</div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px;">
+      <a href="{{ url_for('main.preprocess', step=3) }}" class="btn btn-lavender">← Étape 3 : Manquantes</a>
+      <a href="{{ url_for('main.preprocess', step=5) }}" class="btn">Étape suivante : Outliers IQR →</a>
+    </div>
+  {% endif %}
+</section>
+
+<!-- ÉTAPE 5 : OUTLIERS IQR -->
+{% elif step == 5 %}
+<section class="card">
+  <div class="card-header">
+    <div>
+      <p class="eyebrow">ÉTAPE 5 SUR 6</p>
+      <h3>Détection et traitement des valeurs aberrantes (IQR)</h3>
+    </div>
+    {% if bin_cols %}
+      <span class="pill warn">{{ bin_cols|length }} colonne(s) 0/1 exclue(s)</span>
+    {% endif %}
+  </div>
+  <p class="card-desc">
+    La méthode IQR (<code>[Q1 - 1.5×IQR, Q3 + 1.5×IQR]</code>) détecte les valeurs extrêmes sur les attributs numériques continus avant la normalisation.
+  </p>
+
+  {% if outliers_report %}
+    <div class="table-wrap" style="margin-bottom:16px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Attribut</th>
+            <th>Q1</th>
+            <th>Q3</th>
+            <th>IQR</th>
+            <th>Borne inf</th>
+            <th>Borne sup</th>
+            <th>Outliers</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for o in outliers_report %}
+            <tr>
+              <td><strong>{{ o.column }}</strong></td>
+              <td>{{ o.q1 }}</td>
+              <td>{{ o.q3 }}</td>
+              <td>{{ o.iqr }}</td>
+              <td>{{ o.lower_bound }}</td>
+              <td>{{ o.upper_bound }}</td>
+              <td>
+                {% if o.outliers_count > 0 %}
+                  <span class="pill warn">{{ o.outliers_count }} ({{ o.outliers_pct }}%)</span>
+                {% else %}
+                  0
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <form method="post">
+      <input type="hidden" name="step" value="5">
+      <input type="hidden" name="action" value="treat_outliers">
+      <input type="hidden" name="advance" value="1">
+      <label class="field" style="margin-bottom:8px;">Attributs numériques à traiter</label>
+      <div class="checkbox-grid" style="margin-bottom:14px;">
+        {% for o in outliers_report %}
+          <label class="checkbox-item">
+            <input type="checkbox" name="outlier_cols" value="{{ o.column }}" {% if o.outliers_count > 0 and o.column != state.target_col %}checked{% endif %}>
+            {{ o.column }} ({{ o.outliers_count }})
+          </label>
+        {% endfor %}
+      </div>
+      <label class="field" style="max-width:520px;">
+        Méthode de traitement IQR
+        <select name="outlier_method">
+          <option value="capping">Plafonnement / Capping (.clip aux bornes IQR — conserve les lignes)</option>
+          <option value="remove">Suppression des lignes hors bornes IQR</option>
+        </select>
+      </label>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px; flex-wrap:wrap;">
+        <a href="{{ url_for('main.preprocess', step=4) }}" class="btn btn-lavender">← Étape 4 : Encodage</a>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="submit" class="btn">Traiter les outliers &amp; continuer →</button>
+          <a href="{{ url_for('main.preprocess', step=6) }}" class="btn btn-yellow">Passer à l'étape 6 →</a>
+        </div>
+      </div>
+    </form>
+
+    {% if plots.boxplots %}
+      <div style="margin-top:20px;">
+        <h4 style="margin-bottom:8px;">Box plots actuels</h4>
+        <img class="plot-img" src="data:image/png;base64,{{ plots.boxplots }}" alt="Box plots">
+      </div>
+    {% endif %}
+  {% else %}
+    <div class="alert info">Aucun attribut numérique continu à analyser pour les outliers.</div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px;">
+      <a href="{{ url_for('main.preprocess', step=4) }}" class="btn btn-lavender">← Étape 4 : Encodage</a>
+      <a href="{{ url_for('main.preprocess', step=6) }}" class="btn">Étape suivante : Normalisation →</a>
+    </div>
+  {% endif %}
+</section>
+
+<!-- ÉTAPE 6 : NORMALISATION -->
+{% elif step == 6 %}
+<section class="card">
+  <div class="card-header">
+    <div>
+      <p class="eyebrow">ÉTAPE 6 SUR 6</p>
+      <h3>Normalisation des données numériques</h3>
+    </div>
+    <a href="{{ url_for('main.train_eval') }}" class="btn">Terminer → Classification</a>
+  </div>
+
+  <div class="alert info">
+    <strong>Prévention du Data Leakage :</strong> vous pouvez appliquer la normalisation ici pour exporter ou inspecter les échelles, ou bien passer directement à l'étape Classification où la normalisation est apprise uniquement sur le jeu d'entraînement (<code>fit_transform</code> sur Train, <code>transform</code> sur Test).
+  </div>
+
+  {% if num_cols %}
+    <form method="post">
+      <input type="hidden" name="step" value="6">
+      <input type="hidden" name="action" value="normalize">
+      <label class="field" style="margin-bottom:8px;">Attributs numériques continus (hors colonnes binaires 0/1)</label>
+      <div class="checkbox-grid" style="margin-bottom:14px;">
+        {% for col in num_cols %}
+          <label class="checkbox-item">
+            <input type="checkbox" name="norm_cols" value="{{ col }}" {% if col != state.target_col %}checked{% endif %}>
+            {{ col }} {% if col == state.target_col %}<span class="pill">cible</span>{% endif %}
+          </label>
+        {% endfor %}
+      </div>
+
+      <div class="grid-2" style="gap:12px; max-width:680px;">
+        <label class="field">
+          Méthode
+          <select name="norm_method">
+            <option value="standard">StandardScaler (Z-score : μ≈0, σ≈1)</option>
+            <option value="minmax">MinMaxScaler (ramène dans [0, 1])</option>
+          </select>
+        </label>
+        <label class="field">
+          Mode d'application
+          <select name="norm_mode">
+            <option value="replace">Remplacer les colonnes</option>
+            <option value="new_col">Créer de nouvelles colonnes (*_z / *_mm)</option>
+          </select>
+        </label>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px; flex-wrap:wrap;">
+        <a href="{{ url_for('main.preprocess', step=5) }}" class="btn btn-lavender">← Étape 5 : Outliers IQR</a>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="submit" class="btn">Appliquer la normalisation</button>
+          <a href="{{ url_for('main.train_eval') }}" class="btn btn-yellow">Passer aux Modèles →</a>
+        </div>
+      </div>
+    </form>
+  {% else %}
+    <p class="card-desc">Aucune colonne numérique continue disponible pour la normalisation.</p>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px;">
+      <a href="{{ url_for('main.preprocess', step=5) }}" class="btn btn-lavender">← Étape 5 : Outliers IQR</a>
+      <a href="{{ url_for('main.train_eval') }}" class="btn">Passer aux Modèles →</a>
+    </div>
+  {% endif %}
+
+  {% if state.last_norm_comparison %}
+    <div style="margin-top:22px;">
+      <h4 style="margin-bottom:10px;">Comparaison des échelles avant / après normalisation</h4>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Colonne</th>
+              <th>Avant [Min, Max]</th>
+              <th>Avant (Moy ± Std)</th>
+              <th>Colonne sortie</th>
+              <th>Après [Min, Max]</th>
+              <th>Après (Moy ± Std)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in state.last_norm_comparison %}
+              <tr>
+                <td><strong>{{ item.column }}</strong></td>
+                <td>[{{ item.before_min }}, {{ item.before_max }}]</td>
+                <td>{{ item.before_mean }} ± {{ item.before_std }}</td>
+                <td><code>{{ item.output_column }}</code></td>
+                <td>[{{ item.after_min }}, {{ item.after_max }}]</td>
+                <td>{{ item.after_mean }} ± {{ item.after_std }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if plots.correlation %}
+    <div style="margin-top:22px;">
+      <h4 style="margin-bottom:10px;">Matrice de corrélation après prétraitement</h4>
+      <img class="plot-img" src="data:image/png;base64,{{ plots.correlation }}" alt="Corrélation" style="max-width:740px;">
+    </div>
+  {% endif %}
+</section>
+{% endif %}
+
+<!-- Historique séquentiel des opérations -->
+{% if state.history %}
+<section class="card">
+  <div class="card-header">
+    <h3>Journal des opérations appliquées</h3>
+    <span class="pill">{{ state.history|length }} action(s)</span>
+  </div>
+  <ol class="history-list">
+    {% for item in state.history %}
+      <li>{{ item }}</li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const encodeSelect = document.getElementById('encode-method');
+  const onehotOpt = document.getElementById('onehot-opt');
+  const ordinalOpt = document.getElementById('ordinal-opt');
+  if (encodeSelect) {
+    const syncEncodeUI = () => {
+      onehotOpt.classList.toggle('hidden', encodeSelect.value !== 'onehot');
+      ordinalOpt.classList.toggle('hidden', encodeSelect.value !== 'ordinal');
+    };
+    encodeSelect.addEventListener('change', syncEncodeUI);
+    syncEncodeUI();
+  }
+</script>
+{% endblock %}
