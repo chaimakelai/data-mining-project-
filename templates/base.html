@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Data Mining IHM{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="layout">
+    <aside class="side-panel">
+      <div class="brand">
+        <p class="eyebrow">PROJET FINAL · DATA MINING</p>
+        <h2>Data Mining IHM</h2>
+        <p>Prétraitement &amp; Classification</p>
+      </div>
+
+      <div>
+        <p class="sidebar-label">Workflow Principal</p>
+        <nav class="nav-list">
+          <a class="nav-link {% if active_page == 'index' %}active{% endif %}" href="{{ url_for('main.index') }}">
+            <span class="dot"></span>1. Import &amp; Visualisation
+          </a>
+          <a class="nav-link {% if active_page == 'preprocess' %}active{% endif %}" href="{{ url_for('main.preprocess') }}">
+            <span class="dot"></span>2. Prétraitement
+          </a>
+          <a class="nav-link {% if active_page == 'train_eval' %}active{% endif %}" href="{{ url_for('main.train_eval') }}">
+            <span class="dot"></span>3. Modèles &amp; Évaluation
+          </a>
+          <a class="nav-link {% if active_page == 'predict' %}active{% endif %}" href="{{ url_for('main.predict') }}">
+            <span class="dot"></span>4. Prédiction
+          </a>
+        </nav>
+      </div>
+
+      <div>
+        <p class="sidebar-label">Module Existant</p>
+        <nav class="nav-list">
+          <a class="nav-link" href="{{ url_for('knn_nb.page') }}">
+            <span class="dot"></span>KNN &amp; Naïve Bayes (autonome)
+          </a>
+        </nav>
+      </div>
+
+      {% if dataset_badge %}
+      <div class="dataset-badge">
+        <p class="sidebar-label">Dataset Actif</p>
+        <strong>{{ dataset_badge.filename }}</strong>
+        <span>{{ dataset_badge.format }} · {{ dataset_badge.rows }} lignes × {{ dataset_badge.cols }} col.</span>
+      </div>
+      {% else %}
+      <div class="dataset-badge">
+        <p class="sidebar-label">Dataset Actif</p>
+        <strong>Aucun fichier chargé</strong>
+        <span>Importez un CSV, Excel ou ARFF pour commencer.</span>
+      </div>
+      {% endif %}
+    </aside>
+
+    <main class="content">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+            <div class="alert {{ category }}">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

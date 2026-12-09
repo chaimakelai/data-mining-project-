@@ -1,0 +1,353 @@
+{% extends "base.html" %}
+{% block title %}Classification & Évaluation — Data Mining IHM{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div>
+    <p class="eyebrow">ÉTAPE 3 · ALGORITHMES DE CLASSIFICATION ET ÉVALUATION</p>
+    <h1>Entraîner et évaluer les modèles</h1>
+    <p class="subtitle">KNN, Naïve Bayes, Arbre de décision C4.5 et Arbre de décision CART — avec métriques, matrice de confusion et courbe ROC.</p>
+  </div>
+</header>
+
+{% if summary.categorical_cols %}
+<div class="alert info">
+  <strong>Remarque :</strong> votre dataset contient encore {{ summary.categorical_cols|length }} colonne(s) catégorielle(s)
+  (<code>{{ summary.categorical_cols|join(', ') }}</code>). Si ce sont des variables d'entrée (X), pensez à les encoder dans
+  <a href="{{ url_for('main.preprocess', step=4) }}">Prétraitement</a>. Si c'est la variable cible (y), l'encodage de la cible est géré automatiquement.
+</div>
+{% endif %}
+
+<section class="card">
+  <form method="post" id="train-form">
+    <input type="hidden" name="algorithm" id="algorithm-input" value="{{ (last_eval.algorithm if last_eval else 'knn') }}">
+
+    <div class="grid-2" style="margin-bottom:16px;">
+      <label class="field">
+        Variable cible (y)
+        <select name="target_column" id="target-select">
+          {% for col in summary.columns %}
+            <option value="{{ col }}" {% if col == state.target_col %}selected{% endif %}>{{ col }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="field">
+        Normalisation (apprise uniquement sur Train — zéro Data Leakage)
+        <select name="scaler_option">
+          <option value="standard" selected>StandardScaler (Z-score — recommandé pour KNN)</option>
+          <option value="minmax">MinMaxScaler [0, 1]</option>
+          <option value="none">Aucune (données déjà normalisées ou non requise)</option>
+        </select>
+      </label>
+    </div>
+
+    <div style="margin-bottom:16px;">
+      <label class="field" style="margin-bottom:8px;">Variables d'entrée (X) — décochez pour exclure</label>
+      <div class="checkbox-grid" id="features-grid">
+        {% for col in summary.columns %}
+          <label class="checkbox-item" data-col="{{ col }}">
+            <input type="checkbox" name="feature_columns" value="{{ col }}" {% if col != state.target_col %}checked{% endif %}>
+            {{ col }}
+          </label>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div style="margin-bottom:18px; max-width:460px;">
+      <label class="field">
+        Séparation Train / Test :
+        <span><strong id="train-pct-label">80%</strong> Train / <strong id="test-pct-label">20%</strong> Test</span>
+        <input type="range" name="train_percentage" id="train-pct" min="60" max="90" step="5" value="80">
+      </label>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" data-algo="knn">KNN</button>
+      <button type="button" class="tab-btn" data-algo="naive_bayes">Naïve Bayes</button>
+      <button type="button" class="tab-btn" data-algo="c45">Arbre C4.5 (Entropie)</button>
+      <button type="button" class="tab-btn" data-algo="cart">Arbre CART (Gini)</button>
+    </div>
+
+    <!-- Paramètres KNN -->
+    <div id="params-knn" class="algo-panel grid-2" style="margin-bottom:18px;">
+      <label class="field">
+        Nombre de voisins (k — impair positif)
+        <input type="number" name="k_value" min="1" step="2" value="5">
+      </label>
+      <label class="field">
+        Distance
+        <select name="knn_metric">
+          <option value="euclidean">Euclidienne (défaut)</option>
+          <option value="manhattan">Manhattan</option>
+          <option value="minkowski">Minkowski</option>
+        </select>
+      </label>
+    </div>
+
+    <!-- Paramètres Naïve Bayes -->
+    <div id="params-naive_bayes" class="algo-panel hidden" style="margin-bottom:18px; max-width:460px;">
+      <label class="field">
+        Variante Naïve Bayes
+        <select name="nb_type">
+          <option value="gaussian">GaussianNB — données continues numériques</option>
+          <option value="categorical">CategoricalNB — entiers positifs encodés</option>
+          <option value="bernoulli">BernoulliNB — données binaires (0/1)</option>
+          <option value="multinomial">MultinomialNB — comptages discrets (>= 0)</option>
+        </select>
+      </label>
+    </div>
+
+    <!-- Paramètres C4.5 / CART -->
+    <div id="params-tree" class="algo-panel hidden grid-2" style="margin-bottom:18px;">
+      <label class="field">
+        Profondeur maximale (max_depth — laisser vide pour illimitée)
+        <input type="number" name="max_depth" min="1" max="50" placeholder="Ex: 3 ou 5 (vide = illimitée)">
+      </label>
+      <label class="field">
+        Échantillons min pour diviser un nœud (min_samples_split)
+        <input type="number" name="min_samples_split" min="2" value="2">
+      </label>
+    </div>
+
+    <div style="display:flex; gap:12px; flex-wrap:wrap;">
+      <button type="submit" name="action" value="train_single" class="btn" id="submit-single">
+        Entraîner &amp; Évaluer ce modèle
+      </button>
+      <button type="submit" name="action" value="compare_all" class="btn btn-accent">
+        Comparer les 4 algorithmes (KNN, NB, C4.5, CART)
+      </button>
+    </div>
+  </form>
+</section>
+
+{% if last_comparison %}
+<section class="card">
+  <div class="card-header">
+    <h3>Comparaison des 4 algorithmes sur le même jeu Train/Test</h3>
+    <a href="{{ url_for('main.predict', model_id=last_comparison.best_model.model_id) }}" class="btn">
+      Prédire avec le meilleur ({{ last_comparison.best_model.label }}) →
+    </a>
+  </div>
+  <div class="table-wrap" style="margin-bottom:18px;">
+    <table>
+      <thead>
+        <tr>
+          <th>Algorithme</th>
+          <th>Accuracy</th>
+          <th>Precision</th>
+          <th>Recall</th>
+          <th>F1-Score</th>
+          <th>ROC AUC</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in last_comparison.rows %}
+          <tr>
+            <td>
+              <strong>{{ row.label }}</strong>
+              {% if row.model_id == last_comparison.best_model.model_id %}
+                <span class="pill">Meilleur</span>
+              {% endif %}
+            </td>
+            <td>{{ "%.2f"|format(row.accuracy * 100) }}%</td>
+            <td>{{ "%.2f"|format(row.precision * 100) }}%</td>
+            <td>{{ "%.2f"|format(row.recall * 100) }}%</td>
+            <td>{{ "%.2f"|format(row.f1 * 100) }}%</td>
+            <td>{{ "%.4f"|format(row.roc_auc) if row.roc_auc is not none else "—" }}</td>
+            <td>
+              <a href="{{ url_for('main.predict', model_id=row.model_id) }}" class="btn btn-secondary" style="height:30px;padding:0 12px;font-size:12px;">
+                Prédire
+              </a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <img class="plot-img" src="data:image/png;base64,{{ last_comparison.comparison_plot }}" alt="Comparaison des modèles" style="max-width:860px;margin:auto;">
+</section>
+{% endif %}
+
+{% if last_eval %}
+<section class="card">
+  <div class="card-header">
+    <div>
+      <p class="eyebrow">RÉSULTATS D'ÉVALUATION</p>
+      <h3>{{ last_eval.algo_label }}</h3>
+    </div>
+    {% if last_eval.model_id %}
+      <a href="{{ url_for('main.predict', model_id=last_eval.model_id) }}" class="btn">
+        Faire une prédiction avec ce modèle →
+      </a>
+    {% endif %}
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card"><span>Accuracy (Exactitude)</span><strong>{{ "%.2f"|format(last_eval.metrics.accuracy * 100) }}%</strong></div>
+    <div class="kpi-card"><span>Precision (pondérée)</span><strong>{{ "%.2f"|format(last_eval.metrics.precision_weighted * 100) }}%</strong></div>
+    <div class="kpi-card"><span>Recall / Rappel</span><strong>{{ "%.2f"|format(last_eval.metrics.recall_weighted * 100) }}%</strong></div>
+    <div class="kpi-card"><span>F1-Score</span><strong>{{ "%.2f"|format(last_eval.metrics.f1_weighted * 100) }}%</strong></div>
+    <div class="kpi-card">
+      <span>ROC AUC</span>
+      <strong>{{ "%.4f"|format(last_eval.metrics.roc_auc) if last_eval.metrics.roc_auc is not none else "—" }}</strong>
+    </div>
+  </div>
+
+  <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px;">
+    {% for k_name, v_val in last_eval.parameters.items() %}
+      <span class="pill"><strong>{{ k_name }}</strong> : {{ v_val }}</span>
+    {% endfor %}
+    <span class="pill"><strong>Train / Test</strong> : {{ last_eval.train_rows }} / {{ last_eval.test_rows }} lignes</span>
+  </div>
+
+  <h4 style="margin-bottom:10px;">Métriques détaillées par classe</h4>
+  <div class="table-wrap" style="margin-bottom:20px;">
+    <table>
+      <thead>
+        <tr>
+          <th>Classe</th>
+          <th>Precision</th>
+          <th>Recall (Rappel)</th>
+          <th>F1-Score</th>
+          <th>Support (Test)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in last_eval.per_class %}
+          <tr>
+            <td><strong>{{ row.class_name }}</strong></td>
+            <td>{{ "%.4f"|format(row.precision) }}</td>
+            <td>{{ "%.4f"|format(row.recall) }}</td>
+            <td>{{ "%.4f"|format(row.f1_score) }}</td>
+            <td>{{ row.support }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid-2">
+    <div>
+      <h4 style="margin-bottom:8px;">Matrice de confusion (effectifs &amp; normalisée)</h4>
+      <img class="plot-img" src="data:image/png;base64,{{ last_eval.confusion_matrix_plot }}" alt="Matrice de confusion">
+    </div>
+    {% if last_eval.roc_plot %}
+    <div>
+      <h4 style="margin-bottom:8px;">Courbe ROC &amp; AUC</h4>
+      <img class="plot-img" src="data:image/png;base64,{{ last_eval.roc_plot }}" alt="Courbe ROC">
+    </div>
+    {% endif %}
+  </div>
+
+  {% if last_eval.k_curve_plot %}
+  <div style="margin-top:20px;">
+    <h4 style="margin-bottom:8px;">Courbe d'Accuracy selon le nombre de voisins k</h4>
+    <img class="plot-img" src="data:image/png;base64,{{ last_eval.k_curve_plot }}" alt="Courbe KNN" style="max-width:780px;">
+  </div>
+  {% endif %}
+
+  {% if last_eval.depth_curve_plot %}
+  <div style="margin-top:20px;">
+    <h4 style="margin-bottom:8px;">Évolution des métriques selon la profondeur de l'arbre</h4>
+    <img class="plot-img" src="data:image/png;base64,{{ last_eval.depth_curve_plot }}" alt="Courbe profondeur arbre" style="max-width:820px;">
+  </div>
+  {% endif %}
+
+  {% if last_eval.tree_plot %}
+  <div style="margin-top:20px;">
+    <h4 style="margin-bottom:8px;">Visualisation de l'arbre de décision</h4>
+    {% if last_eval.tree_display_note %}
+      <p class="card-desc">{{ last_eval.tree_display_note }}</p>
+    {% endif %}
+    <img class="plot-img" src="data:image/png;base64,{{ last_eval.tree_plot }}" alt="Arbre de décision">
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if saved_models %}
+<section class="card">
+  <div class="card-header"><h3>Modèles entraînés disponibles pour la prédiction</h3></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Modèle</th>
+          <th>Cible</th>
+          <th>Accuracy</th>
+          <th>F1</th>
+          <th>Date</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in saved_models %}
+          <tr>
+            <td><strong>{{ m.algo_label }}</strong></td>
+            <td>{{ m.target_column }}</td>
+            <td>{{ "%.2f"|format(m.accuracy * 100) ~ "%" if m.accuracy is not none else "—" }}</td>
+            <td>{{ "%.2f"|format(m.f1 * 100) ~ "%" if m.f1 is not none else "—" }}</td>
+            <td>{{ m.created_at }}</td>
+            <td>
+              <a href="{{ url_for('main.predict', model_id=m.model_id) }}" class="btn btn-secondary" style="height:30px;padding:0 12px;font-size:12px;">
+                Utiliser pour prédire
+              </a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const algoInput = document.getElementById('algorithm-input');
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const knnPanel = document.getElementById('params-knn');
+  const nbPanel = document.getElementById('params-naive_bayes');
+  const treePanel = document.getElementById('params-tree');
+
+  function activateAlgo(algo) {
+    algoInput.value = algo;
+    tabBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.algo === algo));
+    knnPanel.classList.toggle('hidden', algo !== 'knn');
+    nbPanel.classList.toggle('hidden', algo !== 'naive_bayes');
+    treePanel.classList.toggle('hidden', algo !== 'c45' && algo !== 'cart');
+  }
+
+  tabBtns.forEach(btn => btn.addEventListener('click', () => activateAlgo(btn.dataset.algo)));
+  activateAlgo(algoInput.value || 'knn');
+
+  const slider = document.getElementById('train-pct');
+  const trainLbl = document.getElementById('train-pct-label');
+  const testLbl = document.getElementById('test-pct-label');
+  slider.addEventListener('input', () => {
+    trainLbl.textContent = `${slider.value}%`;
+    testLbl.textContent = `${100 - Number(slider.value)}%`;
+  });
+
+  const targetSelect = document.getElementById('target-select');
+  const featureItems = document.querySelectorAll('#features-grid .checkbox-item');
+  function syncTargetFeatureExclusion() {
+    const t = targetSelect.value;
+    featureItems.forEach(item => {
+      const cb = item.querySelector('input');
+      if (item.dataset.col === t) {
+        cb.checked = false;
+        cb.disabled = true;
+        item.style.opacity = '0.5';
+      } else {
+        cb.disabled = false;
+        item.style.opacity = '1';
+      }
+    });
+  }
+  targetSelect.addEventListener('change', syncTargetFeatureExclusion);
+  syncTargetFeatureExclusion();
+</script>
+{% endblock %}
