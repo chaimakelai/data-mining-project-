@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Prédiction — Data Mining IHM{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <p class="eyebrow">ÉTAPE 6 · PRÉDICTION SUR DE NOUVELLES DONNÉES</p>
+  <h1>Effectuer une prédiction</h1>
+  <p class="subtitle">Saisissez les valeurs d'une nouvelle observation (ou importez un lot CSV) pour obtenir la classe prédite par le modèle entraîné.</p>
+</header>
+
+<section class="card">
+  <div class="card-header">
+    <h3>1. Choisir le modèle entraîné</h3>
+    {% if state and state.current_df is not none %}
+      <a href="{{ url_for('main.predict', model_id=selected_id, fill_sample=1) }}" class="btn btn-secondary">
+        Remplir avec un exemple du dataset
+      </a>
+    {% endif %}
+  </div>
+  <form method="get" style="display:flex; gap:12px; align-items:end; flex-wrap:wrap;">
+    <label class="field" style="flex:1; min-width:260px;">
+      Modèle disponible
+      <select name="model_id" onchange="this.form.submit()">
+        {% for m in saved_models %}
+          <option value="{{ m.model_id }}" {% if m.model_id == selected_id %}selected{% endif %}>
+            {{ m.algo_label }} — Cible : {{ m.target_column }}
+            {% if m.accuracy is not none %} (Acc: {{ "%.1f"|format(m.accuracy * 100) }}%){% endif %}
+          </option>
+        {% endfor %}
+      </select>
+    </label>
+  </form>
+
+  {% if bundle %}
+  <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:14px;">
+    <span class="pill"><strong>Modèle</strong> : {{ bundle.algo_label }}</span>
+    <span class="pill"><strong>Cible prédite</strong> : {{ bundle.target_column }}</span>
+    {% for k_name, v_val in bundle.parameters.items() %}
+      <span class="pill"><strong>{{ k_name }}</strong> : {{ v_val }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+{% if bundle %}
+<div class="grid-2">
+  <!-- Saisie manuelle d'une nouvelle observation -->
+  <section class="card">
+    <div class="card-header"><h3>2. Saisir une nouvelle observation</h3></div>
+    <form method="post">
+      <input type="hidden" name="action" value="single_predict">
+      <input type="hidden" name="model_id" value="{{ selected_id }}">
+      <div class="grid-2" style="gap:12px; margin-bottom:16px;">
+        {% for stat in bundle.feature_stats %}
+          <label class="field">
+            <span>{{ stat.name }}</span>
+            <input
+              type="number"
+              step="any"
+              name="feat__{{ stat.name }}"
+              value="{{ sample_values.get(stat.name, stat.median) }}"
+              required
+            >
+            <small style="color:var(--muted); font-weight:500;">
+              Min: {{ stat.min }} · Médiane: {{ stat.median }} · Max: {{ stat.max }}
+            </small>
+          </label>
+        {% endfor %}
+      </div>
+      <button type="submit" class="btn">Lancer la prédiction</button>
+    </form>
+  </section>
+
+  <!-- Résultat de la prédiction -->
+  <section class="card">
+    <div class="card-header"><h3>3. Résultat de la prédiction</h3></div>
+    {% if prediction_result %}
+      <div class="alert success" style="font-size:15px;">
+        Classe prédite pour <strong>{{ bundle.target_column }}</strong> :
+        <strong style="font-size:18px; margin-left:6px;">{{ prediction_result.predicted_class }}</strong>
+      </div>
+
+      {% if prediction_result.probabilities %}
+        <h4 style="margin:14px 0 10px;">Probabilités par classe</h4>
+        {% for p in prediction_result.probabilities %}
+          <div class="prob-bar-wrap">
+            <div class="prob-bar-label">
+              <span>{{ p.class_name }}</span>
+              <span>{{ p.probability }}%</span>
+            </div>
+            <div class="prob-bar-track">
+              <div class="prob-bar-fill" style="width: {{ p.probability }}%;"></div>
+            </div>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% else %}
+      <p class="card-desc">
+        Complétez les valeurs d'entrée à gauche (ou cliquez sur <em>Remplir avec un exemple du dataset</em>) puis lancez la prédiction pour voir la classe prédite et ses probabilités.
+      </p>
+    {% endif %}
+
+    <hr style="border:0; border-top:1px solid var(--line); margin:20px 0;">
+    <h4 style="margin-bottom:8px;">Prédiction par lot (fichier CSV)</h4>
+    <p class="card-desc">Le fichier CSV doit contenir les colonnes : <code>{{ bundle.feature_names|join(', ') }}</code></p>
+    <form method="post" enctype="multipart/form-data" style="display:flex; gap:10px; align-items:end;">
+      <input type="hidden" name="action" value="batch_predict">
+      <input type="hidden" name="model_id" value="{{ selected_id }}">
+      <input type="file" name="batch_file" accept=".csv" required>
+      <button type="submit" class="btn btn-secondary">Prédire CSV</button>
+    </form>
+  </section>
+</div>
+{% endif %}
+
+{% if batch_preview %}
+<section class="card">
+  <div class="card-header"><h3>Aperçu des prédictions par lot ({{ batch_preview.total }} lignes, 20 affichées)</h3></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          {% for col in batch_preview.columns %}
+            <th>{{ col }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in batch_preview.rows %}
+          <tr>
+            {% for col in batch_preview.columns %}
+              <td>
+                {% if col == 'Prediction' %}
+                  <span class="pill">{{ row[col] }}</span>
+                {% else %}
+                  {{ row[col] }}
+                {% endif %}
+              </td>
+            {% endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
