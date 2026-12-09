@@ -5,4 +5,5 @@ venv/
 .env
 uploads/*
 !uploads/.gitkeep
+models/*.joblib
 static/plots/*.png
