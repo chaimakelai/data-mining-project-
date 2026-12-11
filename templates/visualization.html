@@ -48,6 +48,7 @@
     <input type="hidden" name="tab" id="filter-active-tab" value="{{ active_tab }}">
     {% if unique_col %}<input type="hidden" name="ucol" value="{{ unique_col }}">{% endif %}
     {% if histogram_column %}<input type="hidden" name="histogram_column" value="{{ histogram_column }}">{% endif %}
+    {% if categorical_column %}<input type="hidden" name="categorical_column" value="{{ categorical_column }}">{% endif %}
     {% if boxplot_column %}<input type="hidden" name="boxplot_column" value="{{ boxplot_column }}">{% endif %}
     <label for="col">Filtrer par variable :</label>
     <select name="col" id="col">
@@ -67,6 +68,7 @@
     <button class="tab-button {% if active_tab == 'duplicates' %}active{% endif %}" data-tab="duplicates">Doublons{% if duplicate_count %} ({{ duplicate_count }}){% endif %}</button>
     <button class="tab-button {% if active_tab == 'unique-values' %}active{% endif %}" data-tab="unique-values">Valeurs uniques</button>
     <button class="tab-button {% if active_tab == 'histograms' %}active{% endif %}" data-tab="histograms">Histogrammes</button>
+    <button class="tab-button {% if active_tab == 'distributions' %}active{% endif %}" data-tab="distributions">Distributions catégorielles</button>
     <button class="tab-button {% if active_tab == 'correlation' %}active{% endif %}" data-tab="correlation">Corrélation</button>
     <button class="tab-button {% if active_tab == 'boxplots' %}active{% endif %}" data-tab="boxplots">Box Plot</button>
     <button class="tab-button {% if active_tab == 'archives' %}active{% endif %}" data-tab="archives">Archives{% if archive_count %} ({{ archive_count }}){% endif %}</button>
@@ -237,6 +239,7 @@
             <input type="hidden" name="tab" value="histograms">
             {% if selected_col %}<input type="hidden" name="col" value="{{ selected_col }}">{% endif %}
             {% if unique_col %}<input type="hidden" name="ucol" value="{{ unique_col }}">{% endif %}
+            {% if categorical_column %}<input type="hidden" name="categorical_column" value="{{ categorical_column }}">{% endif %}
             {% if boxplot_column %}<input type="hidden" name="boxplot_column" value="{{ boxplot_column }}">{% endif %}
             <label for="histogram-column">Affichage :</label>
             <select name="histogram_column" id="histogram-column">
@@ -280,6 +283,57 @@
     {% endif %}
 </section>
 
+<section id="distributions" class="tab-content {% if active_tab == 'distributions' %}active{% endif %} panel">
+    <h2>Distributions des variables catégorielles</h2>
+    {% if categorical_columns %}
+        <form class="filter-form compact-form" method="GET" action="{{ url_for('visualisation') }}">
+            <input type="hidden" name="tab" value="distributions">
+            {% if selected_col %}<input type="hidden" name="col" value="{{ selected_col }}">{% endif %}
+            {% if unique_col %}<input type="hidden" name="ucol" value="{{ unique_col }}">{% endif %}
+            {% if histogram_column %}<input type="hidden" name="histogram_column" value="{{ histogram_column }}">{% endif %}
+            {% if boxplot_column %}<input type="hidden" name="boxplot_column" value="{{ boxplot_column }}">{% endif %}
+            <label for="categorical-column">Affichage :</label>
+            <select name="categorical_column" id="categorical-column">
+                <option value="all" {% if categorical_column == 'all' %}selected{% endif %}>Toutes les variables</option>
+                {% for col in categorical_columns %}
+                    <option value="{{ col }}" {% if categorical_column == col %}selected{% endif %}>{{ col }}</option>
+                {% endfor %}
+            </select>
+            <button class="small-button" type="submit">Afficher</button>
+        </form>
+    {% endif %}
+    {% if distributions %}
+        <div class="action-box">
+            <h3>Supprimer une colonne liée aux distributions</h3>
+            <form class="action-form" method="POST" action="{{ url_for('action_drop_column') }}">
+                <input type="hidden" name="tab" value="distributions">
+                <input type="hidden" name="selected_col" value="{{ selected_col }}">
+                <input type="hidden" name="unique_col" value="{{ unique_col }}">
+                <select name="column" aria-label="Colonne à supprimer" required>
+                    {% for col in categorical_columns %}
+                        <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+                {{ backup_controls("Nom d'archive (optionnel)") }}
+                <button type="submit" class="danger-button compact-button">Supprimer cette colonne</button>
+            </form>
+        </div>
+        {% for chart in distributions %}
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3>Distribution — {{ chart.column }}</h3>
+                <a class="small-button" href="data:image/png;base64,{{ chart.image }}" download="distribution-categorielle.png">Télécharger PNG</a>
+            </div>
+            <div class="chart-image-wrap">
+                <img class="mpl-chart" src="data:image/png;base64,{{ chart.image }}" alt="Distribution catégorielle de {{ chart.column }}">
+            </div>
+        </div>
+        {% endfor %}
+    {% else %}
+        <p class="empty-state">Aucune distribution catégorielle disponible pour cette sélection.</p>
+    {% endif %}
+</section>
+
 <section id="correlation" class="tab-content {% if active_tab == 'correlation' %}active{% endif %} panel">
     <h2>Matrice de corrélation</h2>
     {% if correlation_html %}
@@ -312,6 +366,7 @@
             {% if selected_col %}<input type="hidden" name="col" value="{{ selected_col }}">{% endif %}
             {% if unique_col %}<input type="hidden" name="ucol" value="{{ unique_col }}">{% endif %}
             {% if histogram_column %}<input type="hidden" name="histogram_column" value="{{ histogram_column }}">{% endif %}
+            {% if categorical_column %}<input type="hidden" name="categorical_column" value="{{ categorical_column }}">{% endif %}
             <label for="boxplot-column">Variable numérique :</label>
             <select name="boxplot_column" id="boxplot-column">
                 {% for col in numeric_columns %}
@@ -374,6 +429,8 @@
 const tabButtons = document.querySelectorAll(".tab-button");
 const tabContents = document.querySelectorAll(".tab-content");
 const filterActiveTab = document.getElementById("filter-active-tab");
+
+
 
 tabButtons.forEach(button => {
     button.addEventListener("click", () => {

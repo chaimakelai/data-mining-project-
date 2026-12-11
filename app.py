@@ -9,7 +9,7 @@ from src.data_operations import (
     normalize_unique_variants,
     restore_archive,
 )
-from src.visualization import build_visualization
+from modules.visualization import build_visualization
 import uuid
 
 app = Flask(__name__)
@@ -21,7 +21,7 @@ archives = {}
 
 VALID_TABS = {
     "preview", "info", "stats", "missing", "duplicates",
-    "histograms", "correlation", "boxplots",
+    "histograms", "distributions", "correlation", "boxplots",
     "unique-values", "archives",
 }
 
@@ -101,6 +101,7 @@ def visualisation():
         unique_col,
         token_archives,
         histogram_column=request.args.get("histogram_column", "all"),
+        categorical_column=request.args.get("categorical_column", "all"),
         boxplot_column=request.args.get("boxplot_column", ""),
     )
 
@@ -309,6 +310,8 @@ def reset():
     session.pop("filename", None)
     flash("Dataset supprimé. Tu peux importer un autre fichier.", "success")
     return redirect(url_for("index"))
+
+
 
 
 if __name__ == "__main__":

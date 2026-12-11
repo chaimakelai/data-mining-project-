@@ -56,6 +56,34 @@ def _build_histogram_image(df, column):
     return _mpl_figure_to_base64(fig)
 
 
+def _build_categorical_distribution_image(df, column):
+    """Trace la distribution des modalités d'une colonne catégorielle."""
+    if not column:
+        return None
+
+    counts = (
+        df[column]
+        .fillna("Valeur manquante")
+        .astype(str)
+        .value_counts()
+        .sort_values(ascending=False)
+    )
+    fig, ax = plt.subplots(figsize=(8, 4))
+    if counts.empty:
+        ax.text(0.5, 0.5, "Aucune valeur à afficher", ha="center", va="center")
+        ax.set_xticks([])
+        ax.set_yticks([])
+    else:
+        ax.bar(counts.index, counts.values, color="#75975e", edgecolor="#ddead1")
+        ax.set_xlabel(str(column))
+        ax.set_ylabel("Effectif")
+        ax.tick_params(axis="x", rotation=0)
+        ax.grid(axis="y", color="#ddead1", alpha=0.6)
+        ax.set_axisbelow(True)
+    ax.set_title(f"Distribution catégorielle — {column}", color="#493b4b")
+    fig.tight_layout()
+    return _mpl_figure_to_base64(fig)
+
 def _build_boxplot_image(df, column):
     """Trace un box plot Seaborn pour une seule colonne numérique."""
     if not column:
@@ -147,6 +175,7 @@ def build_visualization(
     unique_col="",
     archives_dict=None,
     histogram_column="all",
+    categorical_column="all",
     boxplot_column="",
 ):
     """Prépare toutes les données affichées dans visualization.html."""
@@ -232,6 +261,26 @@ def build_visualization(
         for column in histogram_columns
     ]
 
+    categorical_column_names = [str(column) for column in categorical_columns]
+    categorical_column = str(categorical_column or "all")
+    if categorical_column != "all" and categorical_column not in categorical_column_names:
+        categorical_column = "all"
+    distribution_columns = (
+        categorical_columns
+        if categorical_column == "all"
+        else [
+            column for column in categorical_columns
+            if str(column) == categorical_column
+        ]
+    )
+    distributions = [
+        {
+            "column": str(column),
+            "image": _build_categorical_distribution_image(df, column),
+        }
+        for column in distribution_columns
+    ]
+
     default_plot_column = (
         selected_col if selected_col in numeric_column_names
         else numeric_column_names[0] if numeric_column_names
@@ -285,6 +334,8 @@ def build_visualization(
         "columns": columns,
         "numeric_columns": numeric_column_names,
         "histogram_column": histogram_column,
+        "categorical_columns": categorical_column_names,
+        "categorical_column": categorical_column,
         "boxplot_column": boxplot_column,
         "selected_col": selected_col,
         "unique_col": chosen_unique_col,
@@ -312,6 +363,8 @@ def build_visualization(
         "duplicate_rows_total": duplicate_rows_total,
         "duplicate_rows_truncated": duplicate_rows_truncated,
         "histograms": histograms,
+        "distributions": distributions,
         "correlation_html": correlation_html,
         "boxplots_image": boxplots_image
     }
+
