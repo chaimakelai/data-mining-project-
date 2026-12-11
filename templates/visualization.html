@@ -2,6 +2,7 @@
 {% block head %}
 <script src="https://cdn.plot.ly/plotly-3.0.1.min.js"></script>
 {% endblock %}
+
 {% macro data_table(headers, rows) %}
 <div class="table-wrap">
     <table>
@@ -14,6 +15,16 @@
         {% endfor %}
         </tbody>
     </table>
+</div>
+{% endmacro %}
+
+{% macro backup_controls(placeholder) %}
+<div class="backup-option">
+    <label class="checkbox-label">
+        <input type="checkbox" name="save_backup">
+        <span>Sauvegarder avant suppression (facultatif)</span>
+    </label>
+    <input type="text" name="backup_name" class="text-input" placeholder="{{ placeholder }}">
 </div>
 {% endmacro %}
 
@@ -30,10 +41,15 @@
 <div class="summary-grid">
     <div class="summary-card"><span>Lignes</span><strong>{{ row_count }}</strong></div>
     <div class="summary-card"><span>Colonnes</span><strong>{{ column_count }}</strong></div>
+    <div class="summary-card"><span>Archives</span><strong>{{ archive_count }}</strong></div>
 </div>
 
 <form class="filter-form" method="GET" action="{{ url_for('visualisation') }}">
-    <label for="col">Choisir une variable pour les graphiques :</label>
+    <input type="hidden" name="tab" id="filter-active-tab" value="{{ active_tab }}">
+    {% if unique_col %}<input type="hidden" name="ucol" value="{{ unique_col }}">{% endif %}
+    {% if histogram_column %}<input type="hidden" name="histogram_column" value="{{ histogram_column }}">{% endif %}
+    {% if boxplot_column %}<input type="hidden" name="boxplot_column" value="{{ boxplot_column }}">{% endif %}
+    <label for="col">Filtrer par variable :</label>
     <select name="col" id="col">
         <option value="">Toutes les variables</option>
         {% for col in columns %}
@@ -44,76 +60,311 @@
 </form>
 
 <nav class="tabs" aria-label="Sections du dataset">
-    <button class="tab-button active" data-tab="preview">Aperçu</button>
-    <button class="tab-button" data-tab="info">Informations</button>
-    <button class="tab-button" data-tab="stats">Statistiques</button>
-    <button class="tab-button" data-tab="missing">Valeurs manquantes</button>
-    <button class="tab-button" data-tab="duplicates">Doublons</button>
-    <button class="tab-button" data-tab="histograms">Histogrammes</button>
-    <button class="tab-button" data-tab="distributions">Distributions</button>
-    <button class="tab-button" data-tab="correlation">Corrélation</button>
-    <button class="tab-button" data-tab="boxplots">Box Plot</button>
+    <button class="tab-button {% if active_tab == 'preview' %}active{% endif %}" data-tab="preview">Aperçu</button>
+    <button class="tab-button {% if active_tab == 'info' %}active{% endif %}" data-tab="info">Informations & Types</button>
+    <button class="tab-button {% if active_tab == 'stats' %}active{% endif %}" data-tab="stats">Statistiques</button>
+    <button class="tab-button {% if active_tab == 'missing' %}active{% endif %}" data-tab="missing">Valeurs manquantes</button>
+    <button class="tab-button {% if active_tab == 'duplicates' %}active{% endif %}" data-tab="duplicates">Doublons{% if duplicate_count %} ({{ duplicate_count }}){% endif %}</button>
+    <button class="tab-button {% if active_tab == 'unique-values' %}active{% endif %}" data-tab="unique-values">Valeurs uniques</button>
+    <button class="tab-button {% if active_tab == 'histograms' %}active{% endif %}" data-tab="histograms">Histogrammes</button>
+    <button class="tab-button {% if active_tab == 'correlation' %}active{% endif %}" data-tab="correlation">Corrélation</button>
+    <button class="tab-button {% if active_tab == 'boxplots' %}active{% endif %}" data-tab="boxplots">Box Plot</button>
+    <button class="tab-button {% if active_tab == 'archives' %}active{% endif %}" data-tab="archives">Archives{% if archive_count %} ({{ archive_count }}){% endif %}</button>
 </nav>
 
-<section id="preview" class="tab-content active panel">
+<section id="preview" class="tab-content {% if active_tab == 'preview' %}active{% endif %} panel">
     <h2>Aperçu des 5 premières lignes</h2>
     {{ data_table(preview_headers, preview) }}
 </section>
 
-<section id="info" class="tab-content panel">
+<section id="info" class="tab-content {% if active_tab == 'info' %}active{% endif %} panel">
     <h2>Informations sur les attributs</h2>
     {{ data_table(info_headers, info) }}
+
+    <div class="action-box">
+        <h3>Changer le type d'une colonne</h3>
+        <p class="muted">Convertis le type (dtype) d'un attribut sur le DataFrame actif (ex : <code>area</code> vers <code>float</code>).</p>
+        <form class="action-form" method="POST" action="{{ url_for('action_change_dtype') }}">
+            <input type="hidden" name="selected_col" value="{{ selected_col }}">
+            <input type="hidden" name="unique_col" value="{{ unique_col }}">
+            <select name="column" aria-label="Colonne à convertir" required>
+                {% for col in columns %}
+                    <option value="{{ col }}" {% if selected_col == col %}selected{% endif %}>{{ col }}</option>
+                {% endfor %}
+            </select>
+            <select name="target_type" aria-label="Nouveau type" required>
+                {% for dtype_key, dtype_label in supported_dtypes.items() %}
+                    <option value="{{ dtype_key }}">{{ dtype_label }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="primary-button compact-button">Appliquer le type</button>
+        </form>
+    </div>
 </section>
 
-<section id="stats" class="tab-content panel">
+<section id="stats" class="tab-content {% if active_tab == 'stats' %}active{% endif %} panel">
     <h2>Statistiques descriptives</h2>
     <p class="muted">Minimum, Q1 (25 %), médiane (50 %), Q3 (75 %), moyenne et maximum.</p>
     {{ data_table(stats_headers, stats) }}
 </section>
 
-<section id="missing" class="tab-content panel">
+<section id="missing" class="tab-content {% if active_tab == 'missing' %}active{% endif %} panel">
     <h2>Valeurs manquantes</h2>
+    <p class="muted">Nombre de valeurs manquantes par attribut (affichage uniquement, sans suppression).</p>
     {{ data_table(missing_headers, missing) }}
 </section>
 
-<section id="duplicates" class="tab-content panel">
+<section id="duplicates" class="tab-content {% if active_tab == 'duplicates' %}active{% endif %} panel">
     <h2>Doublons</h2>
     {{ data_table(duplicates_headers, duplicates) }}
+
+    {% if duplicate_rows %}
+        <div class="action-box">
+            <h3>Supprimer les lignes en double</h3>
+            <p class="muted">La première occurrence de chaque ligne est conservée ; {{ duplicate_count }} doublon(s) seront supprimé(s) du DataFrame actif.</p>
+            <form class="action-form" method="POST" action="{{ url_for('action_drop_duplicates') }}">
+                <input type="hidden" name="selected_col" value="{{ selected_col }}">
+                <input type="hidden" name="unique_col" value="{{ unique_col }}">
+                {{ backup_controls("Nom d'archive (ex : doublons)") }}
+                <button type="submit" class="danger-button compact-button">Supprimer les doublons</button>
+            </form>
+        </div>
+
+        <h3 class="sub-heading">Lignes en double détectées</h3>
+        {% if duplicate_rows_truncated %}
+            <p class="muted">Affichage limité aux 200 premières lignes impliquées sur {{ duplicate_rows_total }}.</p>
+        {% endif %}
+        {{ data_table(duplicate_rows_headers, duplicate_rows) }}
+    {% else %}
+        <p class="empty-state">Aucune ligne en double détectée dans le dataset.</p>
+    {% endif %}
 </section>
 
-<section id="histograms" class="tab-content panel">
+<section id="unique-values" class="tab-content {% if active_tab == 'unique-values' %}active{% endif %} panel">
+    <h2>Valeurs uniques et regroupement de variantes</h2>
+
+    {% if variant_columns %}
+        <div class="info-banner">
+            <strong>Variantes détectées (casse ou espaces) :</strong>
+            {% for vcol in variant_columns %}
+                <a class="pill-link" href="{{ url_for('visualisation', tab='unique-values', ucol=vcol, col=selected_col) }}">{{ vcol }}</a>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <form class="filter-form compact-form" method="GET" action="{{ url_for('visualisation') }}">
+        <input type="hidden" name="tab" value="unique-values">
+        {% if selected_col %}<input type="hidden" name="col" value="{{ selected_col }}">{% endif %}
+        <label for="ucol">Colonne à inspecter :</label>
+        <select name="ucol" id="ucol">
+            {% for col in columns %}
+                <option value="{{ col }}" {% if unique_col == col %}selected{% endif %}>{{ col }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="small-button">Afficher les valeurs</button>
+    </form>
+
+    {% if unique_col and unique_analysis.rows %}
+        <div class="action-box">
+            <h3>Regroupement automatique des variantes (casse & espaces)</h3>
+            <p class="muted">Unifie automatiquement les écritures comme <code>furnished</code> / <code>FUrnished</code> dans « {{ unique_col }} ».</p>
+            <form class="action-form" method="POST" action="{{ url_for('action_normalize_unique') }}">
+                <input type="hidden" name="column" value="{{ unique_col }}">
+                <input type="hidden" name="selected_col" value="{{ selected_col }}">
+                <select name="strategy" aria-label="Stratégie de regroupement">
+                    {% for key, label in normalize_strategies.items() %}
+                        <option value="{{ key }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="small-button">Regrouper automatiquement</button>
+            </form>
+        </div>
+
+        <form method="POST" action="{{ url_for('action_merge_unique') }}">
+            <input type="hidden" name="column" value="{{ unique_col }}">
+            <input type="hidden" name="selected_col" value="{{ selected_col }}">
+
+            <div class="action-box">
+                <h3>Regroupement manuel des valeurs sélectionnées</h3>
+                <div class="action-form">
+                    <input type="text" name="target_value" class="text-input wide-input" placeholder="Nouvelle écriture unique (ex : furnished)" required>
+                    <button type="submit" class="primary-button compact-button">Regrouper la sélection</button>
+                </div>
+            </div>
+
+            {% if unique_analysis.truncated %}
+                <p class="muted">Affichage des 120 premières valeurs uniques sur {{ unique_analysis.total_unique }} (variantes affichées en priorité).</p>
+            {% endif %}
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Sélection</th>
+                            <th>Valeur exacte</th>
+                            <th>Effectif</th>
+                            <th>Remarque</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for item in unique_analysis.rows %}
+                        <tr>
+                            <td><input type="checkbox" name="values" value="{{ item.value }}"></td>
+                            <td><code>{{ item.value }}</code></td>
+                            <td>{{ item.count }}</td>
+                            <td>
+                                {% if item.has_variants %}
+                                    <span class="badge badge-warn">Variante détectée</span>
+                                {% else %}
+                                    <span class="muted">Unique</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </form>
+    {% else %}
+        <p class="empty-state">Aucune valeur non nulle à afficher pour cette colonne.</p>
+    {% endif %}
+</section>
+
+<section id="histograms" class="tab-content {% if active_tab == 'histograms' %}active{% endif %} panel">
     <h2>Histogrammes des variables numériques</h2>
-    {% for chart in histograms %}
-        <div class="chart-card"><h3>{{ chart.title }}</h3>{{ chart.html|safe }}</div>
+    {% if numeric_columns %}
+        <form class="filter-form compact-form" method="GET" action="{{ url_for('visualisation') }}">
+            <input type="hidden" name="tab" value="histograms">
+            {% if selected_col %}<input type="hidden" name="col" value="{{ selected_col }}">{% endif %}
+            {% if unique_col %}<input type="hidden" name="ucol" value="{{ unique_col }}">{% endif %}
+            {% if boxplot_column %}<input type="hidden" name="boxplot_column" value="{{ boxplot_column }}">{% endif %}
+            <label for="histogram-column">Affichage :</label>
+            <select name="histogram_column" id="histogram-column">
+                <option value="all" {% if histogram_column == 'all' %}selected{% endif %}>Toutes les variables</option>
+                {% for col in numeric_columns %}
+                    <option value="{{ col }}" {% if histogram_column == col %}selected{% endif %}>{{ col }}</option>
+                {% endfor %}
+            </select>
+            <button class="small-button" type="submit">Afficher</button>
+        </form>
+    {% endif %}
+    {% if histograms %}
+        <div class="action-box">
+            <h3>Supprimer une colonne liée aux histogrammes</h3>
+            <form class="action-form" method="POST" action="{{ url_for('action_drop_column') }}">
+                <input type="hidden" name="tab" value="histograms">
+                <input type="hidden" name="selected_col" value="{{ selected_col }}">
+                <input type="hidden" name="unique_col" value="{{ unique_col }}">
+                <select name="column" aria-label="Colonne à supprimer" required>
+                    {% for col in numeric_columns %}
+                        <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+                {{ backup_controls("Nom d'archive (optionnel)") }}
+                <button type="submit" class="danger-button compact-button">Supprimer cette colonne</button>
+            </form>
+        </div>
+        {% for chart in histograms %}
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3>Histogramme — {{ chart.column }}</h3>
+                <a class="small-button" href="data:image/png;base64,{{ chart.image }}" download="histogramme.png">Télécharger PNG</a>
+            </div>
+            <div class="chart-image-wrap">
+                <img class="mpl-chart" src="data:image/png;base64,{{ chart.image }}" alt="Histogramme de {{ chart.column }}">
+            </div>
+        </div>
+        {% endfor %}
     {% else %}
         <p class="empty-state">Aucun histogramme disponible pour cette sélection.</p>
-    {% endfor %}
+    {% endif %}
 </section>
 
-<section id="distributions" class="tab-content panel">
-    <h2>Distribution des variables catégorielles</h2>
-    {% for chart in distributions %}
-        <div class="chart-card"><h3>{{ chart.title }}</h3>{{ chart.html|safe }}</div>
-    {% else %}
-        <p class="empty-state">Aucune distribution catégorielle disponible pour cette sélection.</p>
-    {% endfor %}
-</section>
-
-<section id="correlation" class="tab-content panel">
+<section id="correlation" class="tab-content {% if active_tab == 'correlation' %}active{% endif %} panel">
     <h2>Matrice de corrélation</h2>
     {% if correlation_html %}
+        <div class="action-box">
+            <h3>Supprimer une colonne de la corrélation</h3>
+            <form class="action-form" method="POST" action="{{ url_for('action_drop_column') }}">
+                <input type="hidden" name="tab" value="correlation">
+                <input type="hidden" name="selected_col" value="{{ selected_col }}">
+                <input type="hidden" name="unique_col" value="{{ unique_col }}">
+                <select name="column" aria-label="Colonne à supprimer" required>
+                    {% for col in numeric_columns %}
+                        <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+                {{ backup_controls("Nom d'archive (optionnel)") }}
+                <button type="submit" class="danger-button compact-button">Supprimer cette colonne</button>
+            </form>
+        </div>
         <div class="chart-card">{{ correlation_html|safe }}</div>
     {% else %}
         <p class="empty-state">Il faut au moins deux variables numériques pour afficher la matrice de corrélation.</p>
     {% endif %}
 </section>
 
-<section id="boxplots" class="tab-content panel">
-    <h2>Box Plot</h2>
-    {% for chart in boxplots %}
-        <div class="chart-card"><h3>{{ chart.title }}</h3>{{ chart.html|safe }}</div>
+<section id="boxplots" class="tab-content {% if active_tab == 'boxplots' %}active{% endif %} panel">
+    <h2>Box Plot par variable</h2>
+    {% if numeric_columns %}
+        <form class="filter-form compact-form" method="GET" action="{{ url_for('visualisation') }}">
+            <input type="hidden" name="tab" value="boxplots">
+            {% if selected_col %}<input type="hidden" name="col" value="{{ selected_col }}">{% endif %}
+            {% if unique_col %}<input type="hidden" name="ucol" value="{{ unique_col }}">{% endif %}
+            {% if histogram_column %}<input type="hidden" name="histogram_column" value="{{ histogram_column }}">{% endif %}
+            <label for="boxplot-column">Variable numérique :</label>
+            <select name="boxplot_column" id="boxplot-column">
+                {% for col in numeric_columns %}
+                    <option value="{{ col }}" {% if boxplot_column == col %}selected{% endif %}>{{ col }}</option>
+                {% endfor %}
+            </select>
+            <button class="small-button" type="submit">Afficher le Box Plot</button>
+        </form>
+    {% endif %}
+    {% if boxplots_image %}
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3>Box Plot — {{ boxplot_column }}</h3>
+                <a class="small-button" href="data:image/png;base64,{{ boxplots_image }}" download="boxplot.png">Télécharger PNG</a>
+            </div>
+            <div class="chart-image-wrap">
+                <img class="mpl-chart" src="data:image/png;base64,{{ boxplots_image }}" alt="Box Plot de {{ boxplot_column }}">
+            </div>
+        </div>
     {% else %}
         <p class="empty-state">Aucun Box Plot disponible pour cette sélection.</p>
+    {% endif %}
+</section>
+
+<section id="archives" class="tab-content {% if active_tab == 'archives' %}active{% endif %} panel">
+    <h2>Sauvegardes / Archives en mémoire</h2>
+    <p class="muted">Colonnes ou doublons conservés à ta demande avant suppression.</p>
+    {% for arch in archives_list %}
+        <div class="chart-card">
+            <div class="chart-header">
+                <div>
+                    <h3>{{ arch.name }} <span class="badge">{{ arch.kind }}</span></h3>
+                    <p class="muted">Source : {{ arch.source }} · {{ arch.rows }} ligne(s) × {{ arch.cols }} col. · Enregistrée à {{ arch.created_at }}</p>
+                </div>
+                <div class="action-form">
+                    <form method="POST" action="{{ url_for('action_restore_archive') }}">
+                        <input type="hidden" name="archive_name" value="{{ arch.name }}">
+                        <input type="hidden" name="selected_col" value="{{ selected_col }}">
+                        <input type="hidden" name="unique_col" value="{{ unique_col }}">
+                        <button type="submit" class="small-button">Restaurer</button>
+                    </form>
+                    <form method="POST" action="{{ url_for('action_delete_archive') }}">
+                        <input type="hidden" name="archive_name" value="{{ arch.name }}">
+                        <input type="hidden" name="selected_col" value="{{ selected_col }}">
+                        <input type="hidden" name="unique_col" value="{{ unique_col }}">
+                        <button type="submit" class="danger-button compact-button">Supprimer l'archive</button>
+                    </form>
+                </div>
+            </div>
+            {{ data_table(arch.preview_headers, arch.preview_rows) }}
+        </div>
+    {% else %}
+        <p class="empty-state">Aucune sauvegarde enregistrée. Coche l'option facultative avant une suppression pour conserver une colonne ou des doublons.</p>
     {% endfor %}
 </section>
 {% endblock %}
@@ -122,6 +373,7 @@
 <script>
 const tabButtons = document.querySelectorAll(".tab-button");
 const tabContents = document.querySelectorAll(".tab-content");
+const filterActiveTab = document.getElementById("filter-active-tab");
 
 tabButtons.forEach(button => {
     button.addEventListener("click", () => {
@@ -132,6 +384,10 @@ tabButtons.forEach(button => {
 
         button.classList.add("active");
         document.getElementById(target).classList.add("active");
+        if (filterActiveTab) {
+            filterActiveTab.value = target;
+        }
+        window.dispatchEvent(new Event("resize"));
     });
 });
 </script>

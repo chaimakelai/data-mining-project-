@@ -9,7 +9,6 @@ Cette application Flask permet d'importer des fichiers CSV, Excel (.xlsx/.xls) e
 - Statistiques descriptives : minimum, Q1 (25 %), médiane (50 %), Q3 (75 %), moyenne et maximum
 - Valeurs manquantes et doublons
 - Histogrammes des variables numériques
-- Distribution des variables catégorielles
 - Matrice de corrélation
 - Box Plot
 - Navigation par onglets et filtre par variable
