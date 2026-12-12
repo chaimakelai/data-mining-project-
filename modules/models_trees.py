@@ -1,6 +1,8 @@
 import base64
 import io
+from pathlib import Path
 
+import joblib
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -201,7 +203,41 @@ def train_decision_tree_model(
         "train_count": int(len(X_train)),
         "test_count": int(len(X_test)) if X_test is not None else "—",
         "feature_count": int(len(feature_names)),
+        "feature_names": feature_names,
         "class_names": class_names,
         "depth_warning": depth_warning,
         "tree_image": tree_image,
     }
+
+
+def save_tree_model(
+    tree_result,
+    filename,
+    feature_names=None,
+    target_name=None,
+    class_names_map=None,
+    scaler=None,
+):
+    """Sauvegarde l'arbre entraîné et ses métadonnées au format .joblib."""
+    folder = Path(__file__).resolve().parent / "models"
+    folder.mkdir(exist_ok=True)
+    path = folder / filename
+    used_cols = [
+        str(col)
+        for col in (feature_names or tree_result.get("feature_names") or [])
+    ]
+    joblib.dump(
+        {
+            "model": tree_result["model"],
+            "feature_names": used_cols,
+            "used_cols": used_cols,
+            "scaler": scaler,
+            "target_name": str(target_name) if target_name is not None else None,
+            "target_col": str(target_name) if target_name is not None else None,
+            "class_names": dict(class_names_map or {}),
+            "model_type": tree_result.get("model_type"),
+            "algo_label": tree_result.get("algo_label"),
+        },
+        path,
+    )
+    return str(path)

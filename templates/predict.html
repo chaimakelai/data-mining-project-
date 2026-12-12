@@ -15,21 +15,24 @@
     <p class="muted">Utilise un modèle entraîné avec les colonnes préparées dans Prétraitement et affiche le nom original de la classe prédite.</p>
 </div>
 
-{% if not preprocessing_ready %}
+{% if not has_models_context %}
 <section class="panel model-panel">
     <div class="empty-state">
-        <strong>Prétraitement requis :</strong> importe un jeu de données puis effectue son split et ses transformations dans l'onglet <strong>Prétraitement</strong>.
+        <strong>Prétraitement ou modèle requis :</strong> importe un jeu de données puis effectue son split et ses transformations dans l'onglet <strong>Prétraitement</strong>, ou importe directement un modèle (<code>.joblib</code> / <code>.pkl</code>) depuis l'accueil.
     </div>
-    <p style="margin: 18px 0 0;">
+    <p style="margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 10px;">
         <a class="primary-button" href="{{ url_for('preprocessing') }}">Aller au prétraitement</a>
+        <a class="secondary-button" href="{{ url_for('index') }}">Importer un modèle</a>
     </p>
 </section>
 {% else %}
+{% if dataset_summary %}
 <section class="summary-grid">
     <div class="summary-card"><span>Lignes d'entraînement</span><strong>{{ dataset_summary.train_rows }}</strong></div>
     <div class="summary-card"><span>Attributs préparés</span><strong>{{ dataset_summary.nb_features }}</strong></div>
     <div class="summary-card"><span>Classe cible</span><strong>{{ dataset_summary.target_col }}</strong></div>
 </section>
+{% endif %}
 
 <section class="panel model-panel">
     <div class="preprocess-step-heading">
@@ -51,7 +54,7 @@
     </form>
 
     {% if feature_specs %}
-    <p class="model-param-hint">Saisis des valeurs conformes au Prétraitement (sur l'échelle normalisée affichée si une normalisation a été appliquée) : 0 ou 1 pour les colonnes binaires/one-hot, catégorie ou code pour les colonnes encodées, et valeurs numériques dans les bornes indiquées.</p>
+    <p class="model-param-hint">Saisie manuelle ligne par ligne : saisis des valeurs conformes au modèle (sur l'échelle normalisée si une normalisation a été appliquée).</p>
     <form method="POST" class="preprocess-form prediction-form">
         <input type="hidden" name="model" value="{{ selected_model }}">
         <input type="hidden" name="action" value="predict">
@@ -66,10 +69,11 @@
         <button type="submit" class="primary-button">Prédire la classe</button>
     </form>
     {% else %}
-    <div class="empty-state">Aucun modèle entraîné ne correspond aux colonnes du Prétraitement. Vérifie le jeu de données ou entraîne un modèle compatible.</div>
+    <p>Importe un fichier CSV ou Excel (<code>.csv</code>, <code>.xlsx</code>, <code>.xls</code>) contenant les attributs préparés lors du prétraitement.</p>
+    {{ local_feedback("batch") }}    <div class="empty-state">Aucun modèle entraîné ne correspond aux colonnes du Prétraitement. Vérifie le jeu de données ou entraîne un modèle compatible.</div>
     {% endif %}
     {% else %}
-    <div class="empty-state">Aucun modèle entraîné n'est disponible. Entraîne un modèle dans KNN &amp; Naïve Bayes ou Arbres de Décision.</div>
+    <div class="empty-state">Aucun modèle entraîné n'est disponible. Entraîne un modèle dans KNN &amp; Naïve Bayes ou Arbres de Décision, ou importe un modèle depuis l'accueil.</div>
     {% endif %}
 
     {% if result %}
@@ -82,5 +86,86 @@
     {% endif %}
     {% endif %}
 </section>
+
+{% if model_options and feature_specs %}
+<section class="panel model-panel">
+    <div class="preprocess-step-heading">
+        <div><span class="step-number">2</span><h2>Importer un fichier de données (prédiction par lot)</h2></div>
+    </div>
+    <p class="model-param-hint">Importe un fichier CSV ou Excel (<code>.csv</code>, <code>.xlsx</code>, <code>.xls</code>) 
+
+    <form method="POST" action="{{ url_for('prediction') }}" enctype="multipart/form-data" class="batch-upload-form">
+        <input type="hidden" name="model" value="{{ selected_model }}">
+        <input type="hidden" name="action" value="predict_batch">
+        <input class="visually-hidden-file" type="file" id="batch_file" name="batch_file" accept=".csv,.xlsx,.xls" required>
+        <label class="file-label" for="batch_file" id="batch-file-label">Choisir un fichier CSV / Excel</label>
+        <button type="submit" class="primary-button">Prédire toutes les lignes</button>
+    </form>
+
+    {% if batch_result %}
+    <div class="batch-results-header">
+        <div>
+            <strong>{{ batch_result.total_rows }}</strong> ligne(s) prédite(s) depuis <code>{{ batch_result.source_filename }}</code>
+            {% if batch_result.displayed_rows < batch_result.total_rows %}
+            <span class="muted">(affichage des {{ batch_result.displayed_rows }} premières lignes)</span>
+            {% endif %}
+        </div>
+        <div class="batch-results-actions">
+            <form method="POST" action="{{ url_for('prediction') }}" class="inline-form">
+                <input type="hidden" name="model" value="{{ selected_model }}">
+                <input type="hidden" name="action" value="save_batch_csv">
+                <button type="submit" class="primary-button compact-button">Sauvegarder les résultats (CSV)</button>
+            </form>
+            <a class="secondary-button compact-button" href="{{ url_for('download_batch_predictions') }}">Télécharger CSV</a>
+        </div>
+    </div>
+
+    {% if batch_result.saved_filename %}
+    <div class="stage-result">
+        Fichier sauvegardé : <strong>{{ batch_result.saved_filename }}</strong><br>
+        Emplacement : <code>{{ batch_result.saved_path }}</code>
+    </div>
+    {% endif %}
+
+    <div class="table-wrap" style="margin-top: 16px;">
+        <table>
+            <thead>
+                <tr>
+                    <th>#</th>
+                    {% for col in batch_result.columns %}
+                    <th>{{ col }}</th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in batch_result.rows %}
+                <tr>
+                    <td>{{ loop.index }}</td>
+                    {% for val in row %}
+                    <td>{% if loop.last %}<strong>{{ val }}</strong>{% else %}{{ val }}{% endif %}</td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</section>
 {% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const batchInput = document.getElementById("batch_file");
+const batchLabel = document.getElementById("batch-file-label");
+if (batchInput && batchLabel) {
+    const defaultBatchLabel = "Choisir un fichier CSV / Excel";
+    batchInput.addEventListener("change", () => {
+        batchLabel.textContent = batchInput.files.length
+            ? batchInput.files[0].name
+            : defaultBatchLabel;
+    });
+}
+</script>
 {% endblock %}

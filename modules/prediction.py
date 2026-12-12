@@ -1,4 +1,5 @@
 import math
+import pickle
 from pathlib import Path
 
 import joblib
@@ -8,7 +9,20 @@ import pandas as pd
 
 def load_model(model_path):
     """Charge un estimateur ou le paquet sauvegardé par les modules d'entraînement."""
-    return joblib.load(model_path)
+    try:
+        loaded = joblib.load(model_path)
+    except Exception:
+        if hasattr(model_path, "seek"):
+            model_path.seek(0)
+            loaded = pickle.load(model_path)
+        else:
+            with open(model_path, "rb") as handle:
+                loaded = pickle.load(handle)
+
+    estimator = _estimator(loaded)
+    if not hasattr(estimator, "predict"):
+        raise ValueError("Le fichier importé ne contient pas de modèle valide (méthode predict absente).")
+    return loaded
 
 
 def _estimator(model):
@@ -24,7 +38,7 @@ def get_model_features(model):
     if feature_names is not None:
         return list(feature_names)
     if isinstance(model, dict):
-        return list(model.get("used_cols") or [])
+        return list(model.get("used_cols") or model.get("feature_names") or [])
     return []
 
 
@@ -291,3 +305,186 @@ def predict_with_model(model_path, sample, feature_specs=None, preprocessing_sca
     if len(predictions) != 1:
         raise ValueError("La prédiction attend exactement un échantillon.")
     return predictions[0]
+
+
+def build_feature_specs_from_model(model):
+    """Construit des spécifications de saisie minimales directement depuis un modèle importé."""
+    features = get_model_features(model)
+    if not features:
+        n_features = getattr(_estimator(model), "n_features_in_", None)
+        if n_features is not None:
+            features = [f"feature_{idx}" for idx in range(int(n_features))]
+
+    return [
+        {
+            "label": str(feature),
+            "column": str(feature),
+            "numeric": True,
+            "kind": "numeric",
+            "input_type": "number",
+            "step": "any",
+            "min": None,
+            "max": None,
+            "hint": "",
+        }
+        for feature in features
+    ]
+
+
+def validate_and_predict_batch(
+    model,
+    df_batch,
+    target_col=None,
+    preprocessing_state=None,
+    class_names=None,
+):
+    """Valide strictement un DataFrame (colonnes, ordre, types, NaN, échelle) et prédit par lot."""
+    if df_batch is None or df_batch.empty:
+        raise ValueError("Le fichier de données importé est vide.")
+
+    estimator = _estimator(model)
+    expected_cols = [str(col) for col in get_model_features(model)]
+    raw_cols = [str(col) for col in df_batch.columns]
+    if len(raw_cols) != len(set(raw_cols)):
+        raise ValueError("Le fichier contient des noms de colonnes en double.")
+
+    df_work = df_batch.copy()
+    df_work.columns = raw_cols
+
+    known_target = (
+        str(target_col)
+        if target_col is not None
+        else (
+            str(model["target_col"])
+            if isinstance(model, dict) and model.get("target_col")
+            else None
+        )
+    )
+
+    if expected_cols:
+        missing = [col for col in expected_cols if col not in raw_cols]
+        if missing:
+            raise ValueError(
+                f"Colonnes manquantes dans le fichier : {', '.join(missing)}. "
+                f"Colonnes attendues dans l'ordre : {', '.join(expected_cols)}."
+            )
+
+        if known_target and known_target in raw_cols and known_target not in expected_cols:
+            remaining_cols = [col for col in raw_cols if col != known_target]
+        else:
+            extra_cols = [col for col in raw_cols if col not in expected_cols]
+            if known_target is None and len(extra_cols) == 1:
+                remaining_cols = [col for col in raw_cols if col != extra_cols[0]]
+            elif extra_cols:
+                raise ValueError(
+                    f"Colonnes inattendues dans le fichier : {', '.join(extra_cols)}. "
+                    f"Colonnes attendues : {', '.join(expected_cols)}."
+                )
+            else:
+                remaining_cols = raw_cols
+
+        if remaining_cols != expected_cols:
+            raise ValueError(
+                "L'ordre des colonnes ne correspond pas à celui attendu par le modèle. "
+                f"Ordre attendu : {', '.join(expected_cols)} "
+                f"(ordre reçu : {', '.join(remaining_cols)})."
+            )
+        X_batch = df_work[expected_cols].copy()
+    else:
+        if known_target and known_target in raw_cols:
+            df_work = df_work.drop(columns=[known_target])
+        n_features = getattr(estimator, "n_features_in_", None)
+        if n_features is not None and df_work.shape[1] != int(n_features):
+            raise ValueError(
+                f"Nombre de colonnes incorrect : {df_work.shape[1]} reçues, {int(n_features)} attendues."
+            )
+        X_batch = df_work.copy()
+
+    display_inputs = X_batch.copy()
+
+    for col in X_batch.columns:
+        series = X_batch[col]
+        if pd.api.types.is_bool_dtype(series):
+            raise ValueError(
+                f"La colonne « {col} » est de type booléen ; le modèle attend des valeurs numériques."
+            )
+        if series.isna().any() or (
+            pd.api.types.is_string_dtype(series)
+            and series.astype(str).str.strip().eq("").any()
+        ):
+            raise ValueError(
+                f"La colonne « {col} » contient des valeurs manquantes (NaN ou cellules vides)."
+            )
+        try:
+            numeric_series = pd.to_numeric(series, errors="raise").astype(float)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(
+                f"La colonne « {col} » contient du texte ou des valeurs non numériques."
+            ) from exc
+        if not np.isfinite(numeric_series.to_numpy(dtype="float64")).all():
+            raise ValueError(
+                f"La colonne « {col} » contient des valeurs infinies (inf / -inf)."
+            )
+        X_batch[col] = numeric_series
+
+    model_scaler = model.get("scaler") if isinstance(model, dict) else None
+    if model_scaler is not None:
+        scaled = model_scaler.transform(X_batch)
+        X_batch = pd.DataFrame(scaled, columns=X_batch.columns, index=X_batch.index)
+    elif preprocessing_state and preprocessing_state.get("scalers"):
+        X_train_ref = preprocessing_state.get("X_train")
+        for entry in preprocessing_state.get("scalers", []):
+            method = (entry.get("method") or "").lower()
+            for col_name in entry.get("columns", []):
+                col = str(col_name)
+                if col not in X_batch.columns:
+                    continue
+                col_min = float(X_batch[col].min())
+                col_max = float(X_batch[col].max())
+                if method == "minmax":
+                    if col_min < -0.5 or col_max > 1.5:
+                        raise ValueError(
+                            f"La colonne « {col} » ne respecte pas l'échelle normalisée (Min-Max [0 ; 1] attendu, "
+                            f"valeurs reçues dans [{_format_bound(col_min)} ; {_format_bound(col_max)}])."
+                        )
+                elif method == "standard" and X_train_ref is not None and col in X_train_ref.columns:
+                    train_mean = float(X_train_ref[col].mean())
+                    train_std = max(float(X_train_ref[col].std()), 1.0)
+                    batch_mean = float(X_batch[col].mean())
+                    if (
+                        abs(batch_mean - train_mean) > 3.5 * train_std
+                        or col_max > train_mean + 10.0 * train_std
+                        or col_min < train_mean - 10.0 * train_std
+                    ):
+                        raise ValueError(
+                            f"La colonne « {col} » ne respecte pas l'échelle standardisée "
+                            f"(StandardScaler attendu autour de {_format_bound(train_mean)}, "
+                            f"moyenne reçue : {_format_bound(batch_mean)})."
+                        )
+
+    n_categories = getattr(estimator, "n_categories_", None)
+    if n_categories is not None:
+        arr = X_batch.to_numpy(dtype="float64")
+        col_names = list(X_batch.columns)
+        for row_idx, row in enumerate(arr):
+            for col_idx, (val, max_cats) in enumerate(zip(row, n_categories)):
+                if val < 0 or val != math.floor(val) or int(val) >= int(max_cats):
+                    raise ValueError(
+                        f"Ligne {row_idx + 1}, colonne « {col_names[col_idx]} » ({val:g}) : "
+                        f"entier attendu entre 0 et {int(max_cats) - 1} pour Naïve Bayes Catégoriel."
+                    )
+        X_batch = X_batch.astype(int)
+
+    raw_predictions = estimator.predict(X_batch)
+    resolved_class_names = dict(class_names or {})
+    if not resolved_class_names and isinstance(model, dict):
+        resolved_class_names = dict(model.get("class_names") or {})
+
+    predicted_labels = [
+        resolved_class_names.get(str(pred), str(pred))
+        for pred in raw_predictions
+    ]
+
+    result_df = display_inputs.copy()
+    result_df["Classe prédite"] = predicted_labels
+    return result_df, bool(resolved_class_names)

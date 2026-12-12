@@ -1,4 +1,6 @@
-from flask import Flask, render_template, request, redirect, url_for, session
+from flask import Flask, render_template, request, redirect, url_for, session, send_file
+from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 import pandas as pd
 from src.data_loader import load_dataset
@@ -32,13 +34,16 @@ from modules.evaluation import (
 from modules.models_knn_nb import compute_knn_k_curve, save_model, train_model
 from modules.models_trees import (
     get_max_possible_depth,
+    save_tree_model,
     train_decision_tree_model,
 )
 from modules.prediction import (
     build_feature_specs,
+    build_feature_specs_from_model,
     get_model_features,
     load_model,
     predict_with_model,
+    validate_and_predict_batch,
     validate_and_prepare_sample,
 )
 from sklearn.naive_bayes import GaussianNB
@@ -57,8 +62,10 @@ preprocessing_states = {}
 knn_nb_results = {}
 tree_results = {}
 trained_models = {}
+imported_models = {}
 evaluation_results = {}
 prediction_results = {}
+batch_prediction_results = {}
 prediction_curves = {}
 PREPROCESSING_TEST_SIZE = 0.20
 
@@ -224,6 +231,59 @@ def index():
         filename=session.get("filename"),
         feedback=_take_local_feedback("upload"),
     )
+
+
+@app.route("/import-model", methods=["POST"])
+def import_model():
+    uploaded = request.files.get("model_file")
+    if not uploaded or uploaded.filename == "":
+        _set_local_feedback(
+            "upload", "upload", "Choisis un fichier modèle (.joblib ou .pkl).", "error"
+        )
+        return redirect(url_for("index"))
+
+    ext = Path(uploaded.filename).suffix.lower()
+    if ext not in {".joblib", ".pkl"}:
+        _set_local_feedback(
+            "upload",
+            "upload",
+            "Format de modèle non pris en charge. Utilise un fichier .joblib ou .pkl.",
+            "error",
+        )
+        return redirect(url_for("index"))
+
+    try:
+        uploaded.stream.seek(0)
+        loaded_model = load_model(uploaded.stream)
+    except Exception as exc:
+        _set_local_feedback(
+            "upload",
+            "upload",
+            f"Impossible de charger ce modèle : {exc}",
+            "error",
+        )
+        return redirect(url_for("index"))
+
+    token = session.get("dataset_token")
+    if not token:
+        token = str(uuid.uuid4())
+        session["dataset_token"] = token
+
+    safe_name = secure_filename(uploaded.filename) or f"modele{ext}"
+    model_id = f"imported:{safe_name}"
+    imported_models.setdefault(token, {})[model_id] = {
+        "label": f"{safe_name} (importé)",
+        "filename": safe_name,
+        "model": loaded_model,
+    }
+    prediction_results.pop(token, None)
+    batch_prediction_results.pop(token, None)
+    _set_local_feedback(
+        "prediction",
+        "predict",
+        f"Modèle « {safe_name} » importé et prêt pour la prédiction.",
+    )
+    return redirect(url_for("prediction", model=model_id))
 
 
 @app.route("/visualisation")
@@ -1061,12 +1121,19 @@ def knn_nb():
                 "save",
                 f"Modèle sauvegardé sous « {safe_name} ».",
             )
-            return redirect(url_for("knn_nb"))
+            return send_file(
+                saved_path,
+                mimetype="application/octet-stream",
+                as_attachment=True,
+                download_name=safe_name,
+            )
 
         algorithm = request.form.get("algorithm", "knn")
         naive_bayes_type = request.form.get("naive_bayes_type", "gaussian")
         raw_k = request.form.get("k", "5").strip()
 
+        saved_path = None
+        saved_filename = None
         try:
             k_value = int(raw_k) if algorithm == "knn" else 5
         except ValueError:
@@ -1126,8 +1193,6 @@ def knn_nb():
                 for idx, (actual, pred) in enumerate(zip(actuals[:15], preds[:15]))
             ]
 
-            saved_filename = None
-            saved_path = None
             if request.form.get("save_after_train") == "on":
                 raw_name = request.form.get("model_filename", "").strip()
                 default_name = (
@@ -1174,6 +1239,14 @@ def knn_nb():
             )
         except (ValueError, TypeError) as exc:
             _set_local_feedback("knn_nb", "train", str(exc), "error")
+
+        if saved_path is not None:
+            return send_file(
+                saved_path,
+                mimetype="application/octet-stream",
+                as_attachment=True,
+                download_name=saved_filename,
+            )
 
         return redirect(url_for("knn_nb"))
 
@@ -1242,10 +1315,49 @@ def trees():
             )
             return redirect(url_for("trees"))
 
+        if request.form.get("action") == "save":
+            if stored_result is None or not preprocessing_ready:
+                _set_local_feedback(
+                    "trees",
+                    "save",
+                    "Entraîne d'abord un arbre avant de le sauvegarder.",
+                    "error",
+                )
+                return redirect(url_for("trees"))
+
+            raw_name = request.form.get("model_filename", "").strip()
+            default_name = f"tree_{stored_result['model_type']}.joblib"
+            safe_name = secure_filename(raw_name) or default_name
+            if not safe_name.endswith(".joblib"):
+                safe_name = f"{safe_name}.joblib"
+            saved_path = save_tree_model(
+                stored_result,
+                safe_name,
+                feature_names=stored_result.get("feature_names"),
+                target_name=stored_result.get("target_name"),
+                class_names_map=stored_result.get("class_names_map"),
+                scaler=stored_result.get("scaler"),
+            )
+            stored_result["saved_filename"] = safe_name
+            stored_result["saved_path"] = saved_path
+            _set_local_feedback(
+                "trees",
+                "save",
+                f"Modèle sauvegardé sous « {safe_name} » (emplacement : {saved_path}).",
+            )
+            return send_file(
+                saved_path,
+                mimetype="application/octet-stream",
+                as_attachment=True,
+                download_name=safe_name,
+            )
+
         model_type = request.form.get("model_type", "cart")
         raw_max_depth = request.form.get("max_depth", "").strip()
         raw_min_samples_split = request.form.get("min_samples_split", "2").strip()
 
+        saved_path = None
+        saved_filename = None
         try:
             max_depth_val = int(raw_max_depth) if raw_max_depth else None
         except ValueError:
@@ -1286,19 +1398,49 @@ def trees():
                 X_test=preprocessing_state["X_test"],
             )
 
+            class_names_map = _build_target_class_names(
+                preprocessing_state, y_train_model
+            )
             tree_label = "CART" if model_type == "cart" else "C4.5"
             trained_models.setdefault(token, {})[tree_label] = {
                 "source_state": preprocessing_state,
                 "model": tree_result["model"],
             }
 
+            if request.form.get("save_after_train") == "on":
+                raw_name = request.form.get("model_filename", "").strip()
+                default_name = f"tree_{model_type}.joblib"
+                safe_name = secure_filename(raw_name) or default_name
+                if not safe_name.endswith(".joblib"):
+                    safe_name = f"{safe_name}.joblib"
+                saved_path = save_tree_model(
+                    tree_result,
+                    safe_name,
+                    feature_names=list(preprocessing_state["X_train"].columns),
+                    target_name=preprocessing_state["target_col"],
+                    class_names_map=class_names_map,
+                    scaler=None,
+                )
+                saved_filename = safe_name
+
             tree_results[token] = {
                 "source_state": preprocessing_state,
                 "model_type": model_type,
                 "max_depth_input": raw_max_depth if raw_max_depth else "",
                 "min_samples_split": min_samples_split_val,
+                "target_name": str(preprocessing_state["target_col"]),
+                "class_names_map": class_names_map,
+                "scaler": None,
+                "saved_filename": saved_filename,
+                "saved_path": saved_path,
                 **tree_result,
             }
+            if saved_filename:
+                _set_local_feedback(
+                    "trees",
+                    "save",
+                    f"Modèle sauvegardé sous « {saved_filename} » (emplacement : {saved_path}).",
+                )
             _set_local_feedback(
                 "trees",
                 "train",
@@ -1306,6 +1448,14 @@ def trees():
             )
         except (ValueError, TypeError) as exc:
             _set_local_feedback("trees", "train", str(exc), "error")
+
+        if saved_path is not None:
+            return send_file(
+                saved_path,
+                mimetype="application/octet-stream",
+                as_attachment=True,
+                download_name=saved_filename,
+            )
 
         return redirect(url_for("trees"))
 
@@ -1373,80 +1523,131 @@ def trees():
 @app.route("/prediction", methods=["GET", "POST"])
 def prediction():
     token, df, _ = _get_active_state()
-    if df is None:
+    token_imported_models = imported_models.get(token, {})
+    if df is None and not token_imported_models:
         return _missing_dataset_redirect()
 
-    preprocessing_state = preprocessing_states.get(token)
+    preprocessing_state = preprocessing_states.get(token) if df is not None else None
     preprocessing_ready = (
-        preprocessing_state is not None
+        df is not None
+        and preprocessing_state is not None
         and preprocessing_state.get("source_df") is df
     )
-    if not preprocessing_ready:
+    if not preprocessing_ready and not token_imported_models:
         prediction_results.pop(token, None)
+        batch_prediction_results.pop(token, None)
 
     candidates = {}
     model_options = []
     feature_specs = []
     dataset_summary = None
     selected_id = ""
-    if preprocessing_ready:
-        X_train = preprocessing_state["X_train"]
-        column_lookup = {str(column): column for column in X_train.columns}
+    has_models_context = preprocessing_ready or bool(token_imported_models)
+
+    if has_models_context:
+        X_train = preprocessing_state["X_train"] if preprocessing_ready else None
+        column_lookup = (
+            {str(column): column for column in X_train.columns}
+            if X_train is not None
+            else {}
+        )
         model_sources = []
 
-        session_entries = {
-            name: entry
-            for name, entry in trained_models.get(token, {}).items()
-            if entry.get("source_state") is preprocessing_state
-        }
-        for name in ("KNN", "Naïve Bayes Numérique", "Naïve Bayes Catégoriel", "CART", "C4.5"):
-            if name in session_entries:
-                model_sources.append(
-                    (f"session:{name}", name, session_entries[name]["model"])
-                )
-
-        for model_id, label, model in model_sources:
-            features = get_model_features(model)
-            if not features:
-                features = list(X_train.columns)
-            missing = [
-                feature for feature in features
-                if str(feature) not in column_lookup
-            ]
-            non_numeric = [
-                feature for feature in features
-                if str(feature) in column_lookup
-                and (
-                    not pd.api.types.is_numeric_dtype(
-                        X_train[column_lookup[str(feature)]]
-                    )
-                    or pd.api.types.is_bool_dtype(
-                        X_train[column_lookup[str(feature)]]
-                    )
-                )
-            ]
-            feature_data = []
-            if not missing and not non_numeric:
-                feature_data = build_feature_specs(
-                    X_train,
-                    features,
-                    preprocessing_state=preprocessing_state,
-                    column_lookup=column_lookup,
-                )
-            candidate = {
-                "id": model_id,
-                "label": label,
-                "model": model,
-                "features": feature_data,
-                "compatible": not missing and not non_numeric,
-                "missing": [
-                    *[str(feature) for feature in missing],
-                    *[
-                        f"{feature} (non numérique)"
-                        for feature in non_numeric
-                    ],
-                ],
+        if preprocessing_ready:
+            session_entries = {
+                name: entry
+                for name, entry in trained_models.get(token, {}).items()
+                if entry.get("source_state") is preprocessing_state
             }
+            for name in ("KNN", "Naïve Bayes Numérique", "Naïve Bayes Catégoriel", "CART", "C4.5"):
+                if name in session_entries:
+                    model_sources.append(
+                        (f"session:{name}", name, session_entries[name]["model"], False)
+                    )
+
+        for model_id, entry in token_imported_models.items():
+            model_sources.append((model_id, entry["label"], entry["model"], True))
+
+        for model_id, label, model, is_imported in model_sources:
+            features = get_model_features(model)
+            if not features and X_train is not None and not is_imported:
+                features = list(X_train.columns)
+
+            if is_imported:
+                if (
+                    preprocessing_ready
+                    and X_train is not None
+                    and features
+                    and all(str(f) in column_lookup for f in features)
+                    and all(
+                        pd.api.types.is_numeric_dtype(X_train[column_lookup[str(f)]])
+                        and not pd.api.types.is_bool_dtype(X_train[column_lookup[str(f)]])
+                        for f in features
+                    )
+                ):
+                    feature_data = build_feature_specs(
+                        X_train,
+                        features,
+                        preprocessing_state=preprocessing_state,
+                        column_lookup=column_lookup,
+                    )
+                    matches_preprocessing = True
+                else:
+                    feature_data = build_feature_specs_from_model(model)
+                    matches_preprocessing = False
+
+                candidate = {
+                    "id": model_id,
+                    "label": label,
+                    "model": model,
+                    "features": feature_data,
+                    "compatible": bool(feature_data),
+                    "missing": [] if feature_data else ["Colonnes d'entrée inconnues"],
+                    "is_imported": True,
+                    "matches_preprocessing": matches_preprocessing,
+                }
+            else:
+                missing = [
+                    feature for feature in features
+                    if str(feature) not in column_lookup
+                ]
+                non_numeric = [
+                    feature for feature in features
+                    if str(feature) in column_lookup
+                    and (
+                        not pd.api.types.is_numeric_dtype(
+                            X_train[column_lookup[str(feature)]]
+                        )
+                        or pd.api.types.is_bool_dtype(
+                            X_train[column_lookup[str(feature)]]
+                        )
+                    )
+                ]
+                feature_data = []
+                if not missing and not non_numeric:
+                    feature_data = build_feature_specs(
+                        X_train,
+                        features,
+                        preprocessing_state=preprocessing_state,
+                        column_lookup=column_lookup,
+                    )
+                candidate = {
+                    "id": model_id,
+                    "label": label,
+                    "model": model,
+                    "features": feature_data,
+                    "compatible": not missing and not non_numeric,
+                    "missing": [
+                        *[str(feature) for feature in missing],
+                        *[
+                            f"{feature} (non numérique)"
+                            for feature in non_numeric
+                        ],
+                    ],
+                    "is_imported": False,
+                    "matches_preprocessing": True,
+                }
+
             candidates[model_id] = candidate
             model_options.append(
                 {
@@ -1478,28 +1679,135 @@ def prediction():
         if selected_candidate is not None:
             feature_specs = selected_candidate["features"]
 
-        dataset_summary = {
-            "train_rows": len(X_train),
-            "target_col": str(preprocessing_state["target_col"]),
-            "nb_features": len(X_train.columns),
-        }
+        if preprocessing_ready and X_train is not None:
+            dataset_summary = {
+                "train_rows": len(X_train),
+                "target_col": str(preprocessing_state["target_col"]),
+                "nb_features": len(X_train.columns),
+            }
 
     if request.method == "POST":
-        if not preprocessing_ready:
+        if not has_models_context:
             _set_local_feedback(
                 "prediction",
                 "predict",
-                "Effectue d'abord le split et le prétraitement dans l'onglet Prétraitement.",
+                "Effectue d'abord le prétraitement ou importe un modèle enregistré.",
                 "error",
             )
             return redirect(url_for("prediction"))
 
+        action = request.form.get("action", "predict")
+        candidate = candidates.get(selected_id)
+
+        def _resolve_class_names(cand):
+            model_obj = cand["model"]
+            if isinstance(model_obj, dict) and model_obj.get("class_names"):
+                return dict(model_obj.get("class_names") or {})
+            if preprocessing_ready:
+                y_train = preprocessing_state["y_train"]
+                if isinstance(y_train, pd.DataFrame):
+                    y_train = pd.Series(
+                        y_train.to_numpy().argmax(axis=1),
+                        index=y_train.index,
+                        name=str(preprocessing_state["target_col"]),
+                    )
+                return _build_target_class_names(preprocessing_state, y_train)
+            return {}
+
+        if action == "predict_batch":
+            try:
+                if candidate is None or not candidate["compatible"]:
+                    raise ValueError(
+                        "Choisis un modèle compatible avant d'importer un fichier de données."
+                    )
+                batch_file = request.files.get("batch_file")
+                if not batch_file or batch_file.filename == "":
+                    raise ValueError("Choisis un fichier CSV ou Excel (.csv, .xlsx, .xls).")
+                ext = Path(batch_file.filename).suffix.lower()
+                if ext not in {".csv", ".xlsx", ".xls"}:
+                    raise ValueError(
+                        "Format non pris en charge pour la prédiction par lot. Utilise CSV ou Excel (.xlsx, .xls)."
+                    )
+                df_batch = load_dataset(batch_file)
+                class_names = _resolve_class_names(candidate)
+                prep_for_batch = (
+                    preprocessing_state
+                    if (preprocessing_ready and candidate.get("matches_preprocessing"))
+                    else None
+                )
+                target_for_batch = (
+                    preprocessing_state["target_col"]
+                    if (preprocessing_ready and candidate.get("matches_preprocessing"))
+                    else None
+                )
+                result_df, label_is_original = validate_and_predict_batch(
+                    candidate["model"],
+                    df_batch,
+                    target_col=target_for_batch,
+                    preprocessing_state=prep_for_batch,
+                    class_names=class_names,
+                )
+                batch_prediction_results[token] = {
+                    "source_state": preprocessing_state if preprocessing_ready else None,
+                    "model_id": selected_id,
+                    "model_name": candidate["label"],
+                    "source_filename": batch_file.filename,
+                    "result_df": result_df,
+                    "total_rows": len(result_df),
+                    "label_is_original": label_is_original,
+                    "saved_filename": None,
+                    "saved_path": None,
+                }
+                _set_local_feedback(
+                    "prediction",
+                    "batch",
+                    f"{len(result_df)} ligne(s) prédite(s) avec succès pour « {batch_file.filename} ».",
+                )
+            except (ValueError, TypeError) as exc:
+                batch_prediction_results.pop(token, None)
+                _set_local_feedback("prediction", "batch", str(exc), "error")
+            except Exception as exc:
+                batch_prediction_results.pop(token, None)
+                _set_local_feedback(
+                    "prediction",
+                    "batch",
+                    f"Erreur lors de la lecture ou de la prédiction du fichier : {exc}",
+                    "error",
+                )
+            return redirect(url_for("prediction", model=selected_id or None))
+
+        if action == "save_batch_csv":
+            stored_batch = batch_prediction_results.get(token)
+            if not stored_batch or stored_batch.get("model_id") != selected_id:
+                _set_local_feedback(
+                    "prediction",
+                    "batch",
+                    "Aucun résultat de prédiction par lot à sauvegarder.",
+                    "error",
+                )
+                return redirect(url_for("prediction", model=selected_id or None))
+
+            save_dir = Path(__file__).resolve().parent / "uploads" / "predictions"
+            save_dir.mkdir(parents=True, exist_ok=True)
+            base_model = secure_filename(stored_batch["model_name"]) or "modele"
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            csv_filename = f"predictions_{base_model}_{timestamp}.csv"
+            save_path = save_dir / csv_filename
+            stored_batch["result_df"].to_csv(save_path, index=False, encoding="utf-8-sig")
+            stored_batch["saved_filename"] = csv_filename
+            stored_batch["saved_path"] = str(save_path)
+            _set_local_feedback(
+                "prediction",
+                "batch",
+                f"Résultats sauvegardés dans « {csv_filename} » (emplacement : {save_path}).",
+            )
+            return redirect(url_for("prediction", model=selected_id or None))
+
         prediction_results.pop(token, None)
         try:
-            candidate = candidates.get(selected_id)
             if candidate is None or not candidate["compatible"]:
                 raise ValueError(
-                    "Choisis un modèle compatible avec les colonnes du Prétraitement."
+                    "Choisis un modèle compatible avec les colonnes attendues."
                 )
 
             raw_inputs = {
@@ -1514,20 +1822,9 @@ def prediction():
                 candidate["model"],
                 prepared_sample,
             )
-            y_train = preprocessing_state["y_train"]
-            if isinstance(y_train, pd.DataFrame):
-                y_train = pd.Series(
-                    y_train.to_numpy().argmax(axis=1),
-                    index=y_train.index,
-                    name=str(preprocessing_state["target_col"]),
-                )
-            class_names = (
-                candidate["model"].get("class_names", {})
-                if selected_id.startswith("saved:")
-                else _build_target_class_names(preprocessing_state, y_train)
-            )
+            class_names = _resolve_class_names(candidate)
             prediction_results[token] = {
-                "source_state": preprocessing_state,
+                "source_state": preprocessing_state if preprocessing_ready else None,
                 "model_id": selected_id,
                 "model_name": candidate["label"],
                 "predicted_label": class_names.get(
@@ -1552,21 +1849,65 @@ def prediction():
 
     result = prediction_results.get(token)
     if result is not None and (
-        result.get("source_state") is not preprocessing_state
+        (preprocessing_ready and result.get("source_state") is not preprocessing_state and not str(result.get("model_id", "")).startswith("imported:"))
         or result.get("model_id") != selected_id
     ):
         prediction_results.pop(token, None)
         result = None
 
+    batch_result_data = batch_prediction_results.get(token)
+    if batch_result_data is not None and batch_result_data.get("model_id") != selected_id:
+        batch_result_data = None
+
+    batch_preview = None
+    if batch_result_data is not None:
+        df_res = batch_result_data["result_df"]
+        preview_limit = 200
+        batch_preview = {
+            "source_filename": batch_result_data["source_filename"],
+            "model_name": batch_result_data["model_name"],
+            "total_rows": batch_result_data["total_rows"],
+            "displayed_rows": min(len(df_res), preview_limit),
+            "columns": [str(c) for c in df_res.columns],
+            "rows": df_res.head(preview_limit).values.tolist(),
+            "saved_filename": batch_result_data.get("saved_filename"),
+            "saved_path": batch_result_data.get("saved_path"),
+        }
+
     return render_template(
         "predict.html",
         preprocessing_ready=preprocessing_ready,
+        has_models_context=has_models_context,
         dataset_summary=dataset_summary,
         model_options=model_options,
-        selected_model=selected_id if preprocessing_ready else "",
+        selected_model=selected_id if has_models_context else "",
         feature_specs=feature_specs,
         result=result,
+        batch_result=batch_preview,
         feedback=_take_local_feedback("prediction"),
+    )
+
+
+@app.route("/prediction/download-csv")
+def download_batch_predictions():
+    token = session.get("dataset_token")
+    stored_batch = batch_prediction_results.get(token) if token else None
+    if not stored_batch:
+        _set_local_feedback(
+            "prediction",
+            "batch",
+            "Aucun résultat de prédiction par lot à télécharger.",
+            "error",
+        )
+        return redirect(url_for("prediction"))
+
+    csv_bytes = stored_batch["result_df"].to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
+    download_name = stored_batch.get("saved_filename") or "predictions_resultats.csv"
+    return send_file(
+        BytesIO(csv_bytes),
+        mimetype="text/csv; charset=utf-8",
+        as_attachment=True,
+        download_name=download_name,
     )
 
 

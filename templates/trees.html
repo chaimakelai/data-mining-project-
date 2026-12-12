@@ -76,6 +76,14 @@
             {% endif %}
         </div>
 
+        <div class="model-save-row">
+            <label class="checkbox-label">
+                <input type="checkbox" name="save_after_train">
+                Sauvegarder le modèle après l'entraînement
+            </label>
+            <input class="text-input" type="text" name="model_filename" placeholder="Nom du fichier (ex. modele_arbre.joblib)">
+        </div>
+
         <button type="submit" class="primary-button">Entraîner et tracer l'arbre</button>
     </form>
 </section>
@@ -86,6 +94,17 @@
         <div><span class="step-number">2</span><h2>Résultats &amp; visualisation de l'arbre</h2></div>
         <span class="badge">{{ result.criterion_label }}</span>
     </div>
+    {{ local_feedback("save") }}
+
+    {% if result.saved_filename %}
+        <p class="stage-result">Modèle sauvegardé : <strong>{{ result.saved_filename }}</strong><br>Emplacement : <code>{{ result.saved_path }}</code></p>
+    {% else %}
+        <form method="POST" class="action-form compact-form" style="margin-bottom: 18px;">
+            <input type="hidden" name="action" value="save">
+            <input class="text-input" type="text" name="model_filename" placeholder="Nom du fichier (ex. modele_arbre.joblib)">
+            <button type="submit" class="secondary-button compact-button">Sauvegarder ce modèle</button>
+        </form>
+    {% endif %}
 
     {% if result.depth_warning %}
     <div class="info-banner" role="status">

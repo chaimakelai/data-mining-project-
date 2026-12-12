@@ -18,12 +18,18 @@
 <section class="upload-card">
     <div class="upload-icon">↥</div>
     <h2>Importer un dataset</h2>
-    <p>Formats acceptés : CSV, Excel (.xlsx, .xls) et ARFF</p>
-    <form method="POST" enctype="multipart/form-data">
-        <input class="visually-hidden-file" type="file" id="dataset" name="dataset" accept=".csv,.xlsx,.xls,.arff" required>
-        <label class="file-label" for="dataset" id="file-label">Choisir un fichier</label>
-        <button type="submit" class="primary-button">Importer et visualiser</button>
-    </form>
+    <p>Formats acceptés : CSV, Excel (.xlsx, .xls) et ARFF · Modèles : .joblib, .pkl</p>
+    <div class="upload-actions">
+        <form method="POST" enctype="multipart/form-data" class="upload-inline-form">
+            <input class="visually-hidden-file" type="file" id="dataset" name="dataset" accept=".csv,.xlsx,.xls,.arff" required>
+            <label class="file-label" for="dataset" id="file-label">Choisir un fichier</label>
+            <button type="submit" class="primary-button">Importer et visualiser</button>
+        </form>
+        <form method="POST" action="{{ url_for('import_model') }}" enctype="multipart/form-data" id="import-model-form" class="upload-inline-form">
+            <input class="visually-hidden-file" type="file" id="model_file" name="model_file" accept=".joblib,.pkl">
+            <label class="secondary-button" for="model_file" id="import-model-label">Importer un modèle</label>
+        </form>
+    </div>
     {{ local_feedback("upload") }}
     {% if filename %}
         <p class="previous-file">Dernier fichier importé : <strong>{{ filename }}</strong></p>
@@ -41,5 +47,14 @@ fileInput.addEventListener("change", () => {
         ? fileInput.files[0].name
         : defaultLabel;
 });
+const modelInput = document.getElementById("model_file");
+const importModelForm = document.getElementById("import-model-form");
+if (modelInput && importModelForm) {
+    modelInput.addEventListener("change", () => {
+        if (modelInput.files.length) {
+            importModelForm.submit();
+        }
+    });
+}
 </script>
 {% endblock %}
