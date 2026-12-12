@@ -12,8 +12,9 @@ Cette application Flask permet d'importer des fichiers CSV, Excel (.xlsx/.xls) e
 - Matrice de corrélation
 - Box Plot
 - Navigation par onglets et filtre par variable
-
-Il n'y a pas de section de prétraitement ni de bouton de téléchargement dans cette version.
+- Prétraitement par étapes : split fixe 80/20, imputation et encodage ajustés sur train, gestion des outliers sur train, normalisation ajustée sur train puis appliquée à train/test
+- État train/test conservé en mémoire et isolé du dataset de visualisation
+- Navigation latérale extensible entre Visualisation et Prétraitement
 
 ## Installation sous Windows
 Ouvre le terminal dans le dossier du projet et exécute :
@@ -42,9 +43,13 @@ projet_modsim_flask/
 │   ├── __init__.py
 │   ├── data_loader.py
 │   └── visualization.py
+├── modules/
+│   ├── preprocessing.py
+│   └── visualization.py
 ├── templates/
 │   ├── base.html
 │   ├── index.html
+│   ├── preprocess.html
 │   └── visualization.html
 └── static/
     └── style.css

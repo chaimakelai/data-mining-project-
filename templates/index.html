@@ -1,5 +1,11 @@
 {% extends "base.html" %}
 
+{% macro local_feedback(location) %}
+    {% if feedback and feedback.location == location %}
+        <div class="message local-message {{ feedback.category }}" role="{{ 'alert' if feedback.category == 'error' else 'status' }}" aria-live="polite">{{ feedback.message }}</div>
+    {% endif %}
+{% endmacro %}
+
 {% block content %}
 <section class="hero">
     <div class="hero-text">
@@ -18,6 +24,7 @@
         <label class="file-label" for="dataset" id="file-label">Choisir un fichier</label>
         <button type="submit" class="primary-button">Importer et visualiser</button>
     </form>
+    {{ local_feedback("upload") }}
     {% if filename %}
         <p class="previous-file">Dernier fichier importé : <strong>{{ filename }}</strong></p>
     {% endif %}

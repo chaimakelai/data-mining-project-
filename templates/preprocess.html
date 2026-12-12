@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+{% block header_action %}
+<a class="topbar-button" href="{{ url_for('visualisation') }}">Retour à la visualisation</a>
+{% endblock %}
+
+{% macro data_table(headers, rows) %}
+<div class="table-wrap">
+    <table>
+        <thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for row in rows %}
+            <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+        {% else %}
+            <tr><td colspan="{{ headers|length }}">Aucune donnée à afficher.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endmacro %}
+
+{% macro local_feedback(location) %}
+    {% if feedback and feedback.location == location %}
+        <div class="message local-message {{ feedback.category }}" role="{{ 'alert' if feedback.category == 'error' else 'status' }}" aria-live="polite">{{ feedback.message }}</div>
+    {% endif %}
+{% endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Prétraitement</h1>
+    <p class="muted">Chaque étape conserve son état pas à pas ; l'imputation, les outliers et la normalisation sont synchronisés avec Visualisation.</p>
+</div>
+
+<section class="panel preprocess-panel">
+    <div class="preprocess-step-heading">
+        <div><span class="step-number">1</span><h2>Split train / test</h2></div>
+        {% if result %}<span class="badge">Terminé</span>{% endif %}
+    </div>
+    {{ local_feedback("split") }}
+    <p class="muted">La séparation est fixée à 80 % train et 20 % test. La stratification est appliquée si la répartition des classes le permet.</p>
+    <form method="POST" class="preprocess-form">
+        <input type="hidden" name="stage" value="split">
+        <div class="preprocess-fields">
+            <label>
+                Attribut cible
+                <select name="target_col" required>
+                    {% for column in columns %}
+                        <option value="{{ column }}" {% if default_target == column %}selected{% endif %}>{{ column }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="checkbox-label preprocess-checkbox">
+                <input type="checkbox" name="stratify" {% if options.split.stratify %}checked{% endif %}>
+                Stratifier le split si possible
+            </label>
+        </div>
+        <button type="submit" class="primary-button">Effectuer le split 80/20</button>
+    </form>
+</section>
+
+{% if result %}
+<section class="summary-grid">
+    <div class="summary-card"><span>Lignes d'entraînement</span><strong>{{ result.current_train_count }}</strong></div>
+    <div class="summary-card"><span>Lignes de test</span><strong>{{ result.current_test_count }}</strong></div>
+    <div class="summary-card"><span>Attributs explicatifs</span><strong>{{ result.split.nb_features }}</strong></div>
+</section>
+
+<div class="preprocess-stage-grid">
+    <section class="panel preprocess-panel">
+        <div class="preprocess-step-heading">
+            <div><span class="step-number">2</span><h2>Valeurs manquantes</h2></div>
+            {% if result.summaries.imputation is defined %}<span class="badge">Terminé</span>{% endif %}
+        </div>
+        {{ local_feedback("impute") }}
+        <p class="muted">L'imputeur est ajusté sur train puis réutilisé sur test (attributs et/ou cible) et synchronisé avec Visualisation. Moyenne et médiane nécessitent des valeurs numériques.</p>
+        <form method="POST" class="preprocess-form">
+            <input type="hidden" name="stage" value="impute">
+            <fieldset class="preprocess-fieldset">
+                <label>
+                    Méthode pour les attributs numériques
+                    <select name="numeric_method" required>
+                        <option value="moyenne" {% if options.imputation.numeric_method == "moyenne" %}selected{% endif %}>Moyenne</option>
+                        <option value="mediane" {% if options.imputation.numeric_method == "mediane" %}selected{% endif %}>Médiane</option>
+                    </select>
+                </label>
+                <label>
+                    Attributs numériques à imputer
+                    <select name="numeric_columns" multiple size="5">
+                        {% for column in numeric_columns %}
+                            <option value="{{ column }}" {% if column in options.imputation.numeric_columns|default([]) %}selected{% endif %}>{{ column }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>
+                    Attributs catégoriels à imputer (mode)
+                    <select name="categorical_columns" multiple size="5">
+                        {% for column in categorical_columns %}
+                            <option value="{{ column }}" {% if column in options.imputation.categorical_columns|default([]) %}selected{% endif %}>{{ column }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="checkbox-label preprocess-checkbox">
+                    <input type="checkbox" name="impute_target" {% if options.imputation.impute_target|default(false) %}checked{% endif %}>
+                    Imputer la cible « {{ result.split.target_col }} »
+                </label>
+                {% if target_is_numeric %}
+                    <label>
+                        Méthode pour la cible numérique
+                        <select name="target_method">
+                            <option value="moyenne" {% if options.imputation.target_method|default("mediane") == "moyenne" %}selected{% endif %}>Moyenne</option>
+                            <option value="mediane" {% if options.imputation.target_method|default("mediane") == "mediane" %}selected{% endif %}>Médiane</option>
+                        </select>
+                    </label>
+                {% else %}
+                    <input type="hidden" name="target_method" value="mode">
+                    <p class="muted">Pour cette cible catégorielle, l'imputation utilise le mode.</p>
+                {% endif %}
+                <button type="submit" class="primary-button compact-button">Appliquer l'imputation</button>
+            </fieldset>
+        </form>
+        {% if result.summaries.imputation is defined %}
+            {% if result.summaries.imputation.colonnes_traitees %}
+                <p class="stage-result">Attributs ({{ result.summaries.imputation.colonnes_traitees|join(", ") }}) : train {{ result.summaries.imputation.nb_na_train_avant }} → {{ result.summaries.imputation.nb_na_train_apres }} · test {{ result.summaries.imputation.nb_na_test_avant }} → {{ result.summaries.imputation.nb_na_test_apres }}.</p>
+            {% endif %}
+            {% if result.summaries.imputation.cible %}
+                <p class="stage-result">Cible « {{ result.summaries.imputation.cible.nom }} » ({{ result.summaries.imputation.cible.methode }}) : train {{ result.summaries.imputation.cible.nb_na_train_avant }} → {{ result.summaries.imputation.cible.nb_na_train_apres }} · test {{ result.summaries.imputation.cible.nb_na_test_avant }} → {{ result.summaries.imputation.cible.nb_na_test_apres }}.</p>
+            {% endif %}
+        {% endif %}
+    </section>
+
+    <section class="panel preprocess-panel">
+        <div class="preprocess-step-heading">
+            <div><span class="step-number">3</span><h2>Encodage</h2></div>
+            {% if result.summaries.target_encoding is defined or result.summaries.feature_encoding is defined %}<span class="badge">Terminé</span>{% endif %}
+        </div>
+        {{ local_feedback("encode") }}
+        <p class="muted">Choisis d'encoder la cible, des attributs catégoriels, ou les deux. Les encodeurs apprennent sur train uniquement.</p>
+        <form method="POST" class="preprocess-form">
+            <input type="hidden" name="stage" value="encode">
+            <fieldset class="preprocess-fieldset">
+                <label>
+                    Méthode
+                    <select name="method" required>
+                        <option value="label" {% if options.encoding.method == "label" %}selected{% endif %}>LabelEncoder</option>
+                        <option value="onehot" {% if options.encoding.method == "onehot" %}selected{% endif %}>OneHotEncoder</option>
+                    </select>
+                </label>
+                <label class="checkbox-label preprocess-checkbox">
+                    <input type="checkbox" name="encode_target" {% if options.encoding.encode_target|default(false) %}checked{% endif %}>
+                    Encoder la cible « {{ result.split.target_col }} »
+                </label>
+                <label>
+                    Attributs catégoriels à encoder
+                    <select name="columns" multiple size="5">
+                        {% for column in categorical_columns %}
+                            <option value="{{ column }}" {% if column in options.encoding.columns|default([]) %}selected{% endif %}>{{ column }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <button type="submit" class="primary-button compact-button">Appliquer l'encodage</button>
+            </fieldset>
+        </form>
+        {% if result.summaries.target_encoding is defined %}
+            <p class="stage-result">Cible : {{ result.summaries.target_encoding.methode }}.</p>
+        {% endif %}
+        {% if result.summaries.feature_encoding is defined %}
+            <p class="stage-result">Attributs encodés : {{ result.summaries.feature_encoding.keys()|join(", ") }}.</p>
+        {% endif %}
+    </section>
+
+    <section class="panel preprocess-panel">
+        <div class="preprocess-step-heading">
+            <div><span class="step-number">4</span><h2>Outliers</h2></div>
+            {% if result.summaries.outliers is defined %}<span class="badge">Terminé</span>{% endif %}
+        </div>
+        {{ local_feedback("outliers") }}
+        <p class="muted">Détection IQR calculée sur train uniquement (attributs et/ou cible). Le clip de la cible s'applique à train et test ; la suppression ne retire que les lignes atypiques de train.</p>
+        <form method="POST" class="preprocess-form">
+            <input type="hidden" name="stage" value="outliers">
+            <fieldset class="preprocess-fieldset">
+                <label>
+                    Attributs numériques à examiner
+                    <select name="columns" multiple size="5">
+                        {% for column in numeric_columns %}
+                            <option value="{{ column }}" {% if column in options.outliers.columns|default([]) %}selected{% endif %}>{{ column }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="checkbox-label preprocess-checkbox">
+                    <input type="checkbox" name="outliers_target" {% if options.outliers.outliers_target|default(false) %}checked{% endif %}>
+                    Traiter les outliers de la cible « {{ result.split.target_col }} »
+                </label>
+                <label>
+                    Action
+                    <select name="action" required>
+                        <option value="keep" {% if options.outliers.action == "keep" %}selected{% endif %}>Détecter et garder</option>
+                        <option value="clip" {% if options.outliers.action == "clip" %}selected{% endif %}>Borner (clip)</option>
+                        <option value="drop" {% if options.outliers.action == "drop" %}selected{% endif %}>Supprimer les lignes (train)</option>
+                    </select>
+                </label>
+                <button type="submit" class="primary-button compact-button">Détecter / traiter</button>
+            </fieldset>
+        </form>
+        {% if result.summaries.outliers is defined %}
+            {% if result.summaries.outliers.nb_outliers_train is defined %}
+                <p class="stage-result">Attributs : {{ result.summaries.outliers.nb_outliers_train }} ligne(s) atypique(s) sur train · action : {{ result.summaries.outliers.action }}{% if result.summaries.outliers.action == "drop" %} · {{ result.summaries.outliers.nb_lignes_supprimees_train }} supprimée(s){% endif %}.</p>
+            {% endif %}
+            {% if result.summaries.outliers.cible %}
+                <p class="stage-result">Cible « {{ result.summaries.outliers.cible.nom }} » : {{ result.summaries.outliers.cible.nb_outliers_train }} ligne(s) atypique(s) sur train (IQR [{{ "%.3f"|format(result.summaries.outliers.cible.lower_bound) }}, {{ "%.3f"|format(result.summaries.outliers.cible.upper_bound) }}]) · action : {{ result.summaries.outliers.cible.action }}{% if result.summaries.outliers.cible.action == "drop" %} · {{ result.summaries.outliers.cible.nb_lignes_supprimees_train }} supprimée(s){% endif %}.</p>
+            {% endif %}
+        {% endif %}
+    </section>
+
+    <section class="panel preprocess-panel">
+        <div class="preprocess-step-heading">
+            <div><span class="step-number">5</span><h2>Normalisation</h2></div>
+            {% if result.summaries.scaling is defined %}<span class="badge">Terminé</span>{% endif %}
+        </div>
+        {{ local_feedback("scale") }}
+        <p class="muted">Le scaler est ajusté sur train puis appliqué à train et test (attributs numériques et/ou cible numérique) et synchronisé avec Visualisation.</p>
+        <form method="POST" class="preprocess-form">
+            <input type="hidden" name="stage" value="scale">
+            <fieldset class="preprocess-fieldset">
+                <label>
+                    Méthode
+                    <select name="method" required>
+                        <option value="standard" {% if options.scaling.method == "standard" %}selected{% endif %}>Standard (z-score)</option>
+                        <option value="minmax" {% if options.scaling.method == "minmax" %}selected{% endif %}>Min-max</option>
+                    </select>
+                </label>
+                <label>
+                    Attributs numériques
+                    <select name="columns" multiple size="5">
+                        {% for column in numeric_columns %}
+                            <option value="{{ column }}" {% if column in options.scaling.columns|default([]) %}selected{% endif %}>{{ column }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="checkbox-label preprocess-checkbox">
+                    <input type="checkbox" name="scale_target" {% if options.scaling.scale_target|default(false) %}checked{% endif %}>
+                    Normaliser la cible « {{ result.split.target_col }} »
+                </label>
+                <button type="submit" class="primary-button compact-button">Appliquer la normalisation</button>
+            </fieldset>
+        </form>
+        {% if result.summaries.scaling is defined %}
+            {% if result.summaries.scaling.colonnes %}
+                <p class="stage-result">{{ result.summaries.scaling.methode }} appliquée aux attributs : {{ result.summaries.scaling.colonnes|join(", ") }}.</p>
+            {% endif %}
+            {% if result.summaries.scaling.cible %}
+                <p class="stage-result">{{ result.summaries.scaling.cible.methode }} appliquée à la cible « {{ result.summaries.scaling.cible.nom }} ».</p>
+            {% endif %}
+        {% endif %}
+    </section>
+</div>
+
+<section class="panel preprocess-results">
+    <div class="preprocess-step-heading">
+        <h2>État courant du jeu train/test</h2>
+        <form method="POST">
+            <input type="hidden" name="stage" value="reset">
+            <button type="submit" class="secondary-button">Réinitialiser le prétraitement</button>
+        </form>
+    </div>
+    <div class="preprocess-preview-grid">
+        <div>
+            <h3 class="sub-heading">Train · attributs</h3>
+            {{ data_table(result.train_headers, result.train_rows) }}
+            <h3 class="sub-heading">Train · cible</h3>
+            {{ data_table(result.target_train_headers, result.target_train_rows) }}
+        </div>
+        <div>
+            <h3 class="sub-heading">Test · attributs</h3>
+            {{ data_table(result.test_headers, result.test_rows) }}
+            <h3 class="sub-heading">Test · cible</h3>
+            {{ data_table(result.target_test_headers, result.target_test_rows) }}
+        </div>
+    </div>
+</section>
+{% endif %}
+{% endblock %}

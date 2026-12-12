@@ -105,6 +105,34 @@ def _build_boxplot_image(df, column):
     return _mpl_figure_to_base64(fig)
 
 
+def _build_grouped_boxplot_image(df, category_col, value_col):
+    """Trace un box plot Seaborn d'une variable numérique regroupée par une colonne catégorielle."""
+    if not category_col or not value_col:
+        return None
+
+    plot_df = pd.DataFrame({
+        "category": df[category_col].fillna("Valeur manquante").astype(str),
+        "value": pd.to_numeric(df[value_col], errors="coerce"),
+    }).dropna(subset=["value"])
+
+    fig, ax = plt.subplots(figsize=(8, 4))
+    if plot_df.empty:
+        ax.text(0.5, 0.5, "Aucune valeur non nulle", ha="center", va="center")
+        ax.set_xticks([])
+        ax.set_yticks([])
+    else:
+        sns.boxplot(data=plot_df, x="category", y="value", ax=ax, color="#b3cf99")
+        ax.set_xlabel(str(category_col))
+        ax.set_ylabel(str(value_col))
+        if plot_df["category"].nunique() > 5:
+            ax.tick_params(axis="x", rotation=25)
+        ax.grid(axis="y", color="#ddead1", alpha=0.6)
+        ax.set_axisbelow(True)
+    ax.set_title(f"Box Plot — {value_col} selon {category_col}", color="#493b4b")
+    fig.tight_layout()
+    return _mpl_figure_to_base64(fig)
+
+
 def _figure_html(fig):
     return fig.to_html(
         full_html=False,
@@ -177,6 +205,7 @@ def build_visualization(
     histogram_column="all",
     categorical_column="all",
     boxplot_column="",
+    target_col="",
 ):
     """Prépare toutes les données affichées dans visualization.html."""
     if df is None:
@@ -312,6 +341,21 @@ def build_visualization(
         correlation_html = _figure_html(fig)
 
     boxplots_image = _build_boxplot_image(df, boxplot_data_column)
+    target_is_numeric = any(str(column) == str(target_col) for column in numeric_columns)
+    target_data_column = next(
+        (column for column in df.columns if str(column) == str(target_col)),
+        None,
+    )
+    if target_data_column is None:
+        target_boxplot_image = None
+    elif target_is_numeric:
+        target_boxplot_image = _build_boxplot_image(df, target_data_column)
+    elif boxplot_data_column is not None:
+        target_boxplot_image = _build_grouped_boxplot_image(
+            df, target_data_column, boxplot_data_column
+        )
+    else:
+        target_boxplot_image = None
 
     variant_columns = detect_columns_with_variants(df)
     if unique_col and unique_col in df.columns:
@@ -337,6 +381,7 @@ def build_visualization(
         "categorical_columns": categorical_column_names,
         "categorical_column": categorical_column,
         "boxplot_column": boxplot_column,
+        "target_col": str(target_col) if target_col else "",
         "selected_col": selected_col,
         "unique_col": chosen_unique_col,
         "unique_analysis": unique_analysis,
@@ -365,6 +410,7 @@ def build_visualization(
         "histograms": histograms,
         "distributions": distributions,
         "correlation_html": correlation_html,
-        "boxplots_image": boxplots_image
+        "boxplots_image": boxplots_image,
+        "target_boxplot_image": target_boxplot_image,
     }
 

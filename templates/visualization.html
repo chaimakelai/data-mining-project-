@@ -1,4 +1,7 @@
 {% extends "base.html" %}
+{% block header_action %}
+<a class="topbar-button" href="{{ url_for('reset') }}">Importer un autre fichier</a>
+{% endblock %}
 {% block head %}
 <script src="https://cdn.plot.ly/plotly-3.0.1.min.js"></script>
 {% endblock %}
@@ -28,14 +31,16 @@
 </div>
 {% endmacro %}
 
+{% macro local_feedback(location) %}
+    {% if feedback and feedback.location == location %}
+        <div class="message local-message {{ feedback.category }}" role="{{ 'alert' if feedback.category == 'error' else 'status' }}" aria-live="polite">{{ feedback.message }}</div>
+    {% endif %}
+{% endmacro %}
+
 {% block content %}
-<div class="dashboard-heading">
-    <div>
-        <p class="eyebrow">Ton espace d'analyse</p>
-        <h1>Visualisation du dataset</h1>
-        <p class="muted">Fichier : <strong>{{ filename }}</strong></p>
-    </div>
-    <a class="secondary-button" href="{{ url_for('reset') }}">Importer un autre fichier</a>
+<div class="page-header">
+    <h1>Visualisation du dataset</h1>
+    <p class="muted">Explore l'aperçu, les statistiques, les valeurs manquantes et les graphiques du jeu de données actif.</p>
 </div>
 
 <div class="summary-grid">
@@ -76,6 +81,7 @@
 
 <section id="preview" class="tab-content {% if active_tab == 'preview' %}active{% endif %} panel">
     <h2>Aperçu des 5 premières lignes</h2>
+    {{ local_feedback("preview") }}
     {{ data_table(preview_headers, preview) }}
 </section>
 
@@ -85,6 +91,7 @@
 
     <div class="action-box">
         <h3>Changer le type d'une colonne</h3>
+        {{ local_feedback("info") }}
         <p class="muted">Convertis le type (dtype) d'un attribut sur le DataFrame actif (ex : <code>area</code> vers <code>float</code>).</p>
         <form class="action-form" method="POST" action="{{ url_for('action_change_dtype') }}">
             <input type="hidden" name="selected_col" value="{{ selected_col }}">
@@ -118,6 +125,7 @@
 
 <section id="duplicates" class="tab-content {% if active_tab == 'duplicates' %}active{% endif %} panel">
     <h2>Doublons</h2>
+    {{ local_feedback("duplicates") }}
     {{ data_table(duplicates_headers, duplicates) }}
 
     {% if duplicate_rows %}
@@ -144,6 +152,7 @@
 
 <section id="unique-values" class="tab-content {% if active_tab == 'unique-values' %}active{% endif %} panel">
     <h2>Valeurs uniques et regroupement de variantes</h2>
+    {{ local_feedback("unique-values") }}
 
     {% if variant_columns %}
         <div class="info-banner">
@@ -234,6 +243,7 @@
 
 <section id="histograms" class="tab-content {% if active_tab == 'histograms' %}active{% endif %} panel">
     <h2>Histogrammes des variables numériques</h2>
+    {{ local_feedback("histograms") }}
     {% if numeric_columns %}
         <form class="filter-form compact-form" method="GET" action="{{ url_for('visualisation') }}">
             <input type="hidden" name="tab" value="histograms">
@@ -285,6 +295,7 @@
 
 <section id="distributions" class="tab-content {% if active_tab == 'distributions' %}active{% endif %} panel">
     <h2>Distributions des variables catégorielles</h2>
+    {{ local_feedback("distributions") }}
     {% if categorical_columns %}
         <form class="filter-form compact-form" method="GET" action="{{ url_for('visualisation') }}">
             <input type="hidden" name="tab" value="distributions">
@@ -336,6 +347,7 @@
 
 <section id="correlation" class="tab-content {% if active_tab == 'correlation' %}active{% endif %} panel">
     <h2>Matrice de corrélation</h2>
+    {{ local_feedback("correlation") }}
     {% if correlation_html %}
         <div class="action-box">
             <h3>Supprimer une colonne de la corrélation</h3>
@@ -376,6 +388,21 @@
             <button class="small-button" type="submit">Afficher le Box Plot</button>
         </form>
     {% endif %}
+    {% if target_col %}
+        {% if target_boxplot_image %}
+            <div class="chart-card">
+                <div class="chart-header">
+                    <h3>Box Plot de l'attribut cible — {{ target_col }}</h3>
+                    <a class="small-button" href="data:image/png;base64,{{ target_boxplot_image }}" download="boxplot_cible_{{ target_col }}.png">Télécharger PNG</a>
+                </div>
+                <div class="chart-image-wrap">
+                    <img class="mpl-chart" src="data:image/png;base64,{{ target_boxplot_image }}" alt="Box Plot de l'attribut cible {{ target_col }}">
+                </div>
+            </div>
+        {% else %}
+            <p class="muted">Aucune variable numérique disponible pour tracer le Box Plot de l'attribut cible « {{ target_col }} ».</p>
+        {% endif %}
+    {% endif %}
     {% if boxplots_image %}
         <div class="chart-card">
             <div class="chart-header">
@@ -393,6 +420,7 @@
 
 <section id="archives" class="tab-content {% if active_tab == 'archives' %}active{% endif %} panel">
     <h2>Sauvegardes / Archives en mémoire</h2>
+    {{ local_feedback("archives") }}
     <p class="muted">Colonnes ou doublons conservés à ta demande avant suppression.</p>
     {% for arch in archives_list %}
         <div class="chart-card">

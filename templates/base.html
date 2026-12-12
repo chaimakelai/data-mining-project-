@@ -7,25 +7,41 @@
     {% block head %}{% endblock %}
 </head>
 <body>
-    <header class="topbar">
-        <span class="topbar-note">Prétraitement visuel & classification</span>
-    </header>
+    <aside class="sidebar">
+        <a class="sidebar-brand" href="{{ url_for('index') }}">Data<span>Clair</span></a>
+        <p class="sidebar-caption">ESPACE DE TRAVAIL</p>
+        <nav class="sidebar-nav" aria-label="Navigation principale">
+            {% for item in sidebar_items %}
+                <a class="sidebar-link {% if request.endpoint == item.endpoint %}active{% endif %}"
+                   href="{{ url_for(item.endpoint) }}"
+                   {% if request.endpoint == item.endpoint %}aria-current="page"{% endif %}>
+                    <span class="sidebar-icon" aria-hidden="true">{{ item.icon }}</span>
+                    <span>{{ item.label }}</span>
+                </a>
+            {% endfor %}
+        </nav>
+        <p class="sidebar-footer">Analyse de données</p>
+    </aside>
 
-    <main class="page">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                <div class="messages">
-                    {% for category, message in messages %}
-                        <div class="message {{ category }}">{{ message }}</div>
-                    {% endfor %}
-                </div>
-            {% endif %}
-        {% endwith %}
+    <div class="app-main">
+        <header class="topbar">
+            <span class="topbar-title">{% block header_title %}{% if request.endpoint == "visualisation" %}Visualisation des données{% elif request.endpoint == "preprocessing" %}Prétraitement des données{% else %}Prétraitement visuel &amp; classification{% endif %}{% endblock %}</span>
+            <div class="topbar-actions">
+                {% if active_filename %}
+                    <span class="badge topbar-file-badge" title="{{ active_filename }}">{{ active_filename }}</span>
+                {% endif %}
+                {% block header_action %}{% endblock %}
+            </div>
+        </header>
 
-        {% block content %}{% endblock %}
-    </main>
+        <main class="page">
+            {% set _ = get_flashed_messages(with_categories=true) %}
 
-    <footer>Projet universitaire · Interface de visualisation des données</footer>
+            {% block content %}{% endblock %}
+        </main>
+
+        <footer>Projet universitaire · Interface de visualisation des données</footer>
+    </div>
     {% block scripts %}{% endblock %}
 </body>
 </html>
