@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block header_action %}
+<a class="topbar-button" href="{{ url_for('preprocessing') }}">Prétraitement</a>
+{% endblock %}
+
+{% macro local_feedback(location) %}
+    {% if feedback and feedback.location == location %}
+        <div class="message local-message {{ feedback.category }}" role="{{ 'alert' if feedback.category == 'error' else 'status' }}" aria-live="polite">{{ feedback.message }}</div>
+    {% endif %}
+{% endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Prédiction</h1>
+    <p class="muted">Utilise un modèle entraîné avec les colonnes préparées dans Prétraitement et affiche le nom original de la classe prédite.</p>
+</div>
+
+{% if not preprocessing_ready %}
+<section class="panel model-panel">
+    <div class="empty-state">
+        <strong>Prétraitement requis :</strong> importe un jeu de données puis effectue son split et ses transformations dans l'onglet <strong>Prétraitement</strong>.
+    </div>
+    <p style="margin: 18px 0 0;">
+        <a class="primary-button" href="{{ url_for('preprocessing') }}">Aller au prétraitement</a>
+    </p>
+</section>
+{% else %}
+<section class="summary-grid">
+    <div class="summary-card"><span>Lignes d'entraînement</span><strong>{{ dataset_summary.train_rows }}</strong></div>
+    <div class="summary-card"><span>Attributs préparés</span><strong>{{ dataset_summary.nb_features }}</strong></div>
+    <div class="summary-card"><span>Classe cible</span><strong>{{ dataset_summary.target_col }}</strong></div>
+</section>
+
+<section class="panel model-panel">
+    <div class="preprocess-step-heading">
+        <div><span class="step-number">1</span><h2>Choisir un modèle entraîné</h2></div>
+    </div>
+    {{ local_feedback("predict") }}
+
+    {% if model_options %}
+    <form method="GET" action="{{ url_for('prediction') }}" class="prediction-model-picker">
+        <label for="prediction-model">Modèle</label>
+        <select id="prediction-model" name="model" onchange="this.form.submit()">
+            {% for option in model_options %}
+            <option value="{{ option.id }}" {% if option.id == selected_model %}selected{% endif %} {% if not option.compatible %}disabled{% endif %}>
+                {{ option.label }}{% if not option.compatible %} — colonnes manquantes : {{ option.missing|join(", ") }}{% endif %}
+            </option>
+            {% endfor %}
+        </select>
+        <noscript><button type="submit" class="secondary-button compact-button">Choisir</button></noscript>
+    </form>
+
+    {% if feature_specs %}
+    <p class="model-param-hint">Saisis des valeurs conformes au Prétraitement (sur l'échelle normalisée affichée si une normalisation a été appliquée) : 0 ou 1 pour les colonnes binaires/one-hot, catégorie ou code pour les colonnes encodées, et valeurs numériques dans les bornes indiquées.</p>
+    <form method="POST" class="preprocess-form prediction-form">
+        <input type="hidden" name="model" value="{{ selected_model }}">
+        <input type="hidden" name="action" value="predict">
+        <div class="prediction-fields">
+            {% for feature in feature_specs %}
+            <label>
+                <span>{{ feature.label }}{% if feature.hint %} <small class="muted" style="font-weight: 400;">({{ feature.hint }})</small>{% endif %}</span>
+                <input class="text-input" name="feature_{{ loop.index0 }}" type="{{ feature.input_type or ('number' if feature.numeric else 'text') }}" {% if feature.step %}step="{{ feature.step }}"{% endif %} {% if feature.min is not none %}min="{{ feature.min }}"{% endif %} {% if feature.max is not none %}max="{{ feature.max }}"{% endif %} required>
+            </label>
+            {% endfor %}
+        </div>
+        <button type="submit" class="primary-button">Prédire la classe</button>
+    </form>
+    {% else %}
+    <div class="empty-state">Aucun modèle entraîné ne correspond aux colonnes du Prétraitement. Vérifie le jeu de données ou entraîne un modèle compatible.</div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">Aucun modèle entraîné n'est disponible. Entraîne un modèle dans KNN &amp; Naïve Bayes ou Arbres de Décision.</div>
+    {% endif %}
+
+    {% if result %}
+    <div class="prediction-result" role="status" aria-live="polite">
+        <span>{% if result.label_is_original %}Classe réelle prédite{% else %}Classe prédite (valeur brute){% endif %} avec {{ result.model_name }}</span>
+        <strong>{{ result.predicted_label }}</strong>
+    </div>
+    {% if not result.label_is_original %}
+    <p class="model-param-hint">Ce fichier modèle ne contient pas la correspondance entre les classes encodées et leurs noms d'origine. Les modèles sauvegardés depuis cette application conservent désormais cette correspondance.</p>
+    {% endif %}
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}

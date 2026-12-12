@@ -26,7 +26,7 @@ ALGORITHMS = {
 
 
 def _figure_to_base64(fig):
-    """Convertit une figure Matplotlib en image PNG encodée en base64."""
+    """Convertit une figure Matplotlib en image PNG encodee en base64."""
     buffer = io.BytesIO()
     fig.savefig(buffer, format="png", dpi=150, bbox_inches="tight", facecolor="white")
     plt.close(fig)
@@ -36,30 +36,30 @@ def _figure_to_base64(fig):
 
 
 def _validate_inputs(X_train, y_train):
-    """Verifie que les données fournies sont prêtes pour lentrainement """
+    """Verifie que les donnees fournies sont pretes pour lentrainement """
     if X_train is None or y_train is None or len(X_train) < 2:
-        raise ValueError("Les données d'entraînement doivent contenir au moins 2 échantillons.")
+        raise ValueError("Les donnees d'entrenement doivent contenir au moins 2 echantillons.")
 
     if isinstance(X_train, pd.DataFrame):
         if X_train.shape[1] < 1:
-            raise ValueError("Les données doivent contenir au moins une variable explicative.")
+            raise ValueError("Les donnees doivent contenir au moins une variable explicative.")
         if X_train.isna().any().any():
             raise ValueError(
                 "Les variables explicatives contiennent des valeurs manquantes. "
-                "Veuillez d'abord effectuer le prétraitement."
+                "Veuillez d'abord effectuer le pretraitement."
             )
         non_numeric_cols = X_train.select_dtypes(exclude=[np.number, "bool"]).columns.tolist()
         if non_numeric_cols:
             raise ValueError(
-                "Certaines variables explicatives ne sont pas numériques "
+                "Certaines variables explicatives ne sont pas numeriques "
                 f"({', '.join(map(str, non_numeric_cols))}). "
-                "Veuillez d'abord effectuer le prétraitement (encodage)."
+                "Veuillez d'abord effectuer le pretraitement (encodage)."
             )
         feature_names = [str(col) for col in X_train.columns]
     else:
         arr = np.asarray(X_train)
         if arr.ndim != 2 or arr.shape[1] < 1:
-            raise ValueError("Les données doivent contenir au moins une variable explicative.")
+            raise ValueError("Les donnees doivent contenir au moins une variable explicative.")
         feature_names = [f"x{i}" for i in range(arr.shape[1])]
 
     y_series = pd.Series(y_train)
@@ -72,7 +72,7 @@ def _validate_inputs(X_train, y_train):
     ):
         raise ValueError(
             f"La variable cible semble continue ({y_series.nunique()} valeurs numériques distinctes). "
-            "Veuillez sélectionner une colonne de classe discrète."
+            "Veuillez sélectionner une colonne de classe discrete."
         )
     if y_series.nunique() < 2:
         raise ValueError("La variable cible doit contenir au moins 2 classes distinctes.")
@@ -101,7 +101,7 @@ def _render_tree_plot(clf, feature_names, class_names, algo_label):
         fontsize=fontsize,
         ax=ax,
     )
-    title = f"Arbre de Décision ({algo_label}) — Profondeur {actual_depth}"
+    title = f"Arbre de Decision ({algo_label}) — Profondeur {actual_depth}"
     if actual_depth > 6:
         title += " (affichage limité aux 6 premiers niveaux)"
     ax.set_title(title, fontsize=13, fontweight="bold", color="#4e7338", pad=12)
@@ -111,11 +111,11 @@ def _render_tree_plot(clf, feature_names, class_names, algo_label):
 def get_max_possible_depth(
     X_train, y_train, model_type="cart", min_samples_split=2, random_state=42
 ):
-    """Calcule la profondeur de l'arbre non limité avec les paramètres choisis."""
+    """Calcule la profondeur de l'arbre non limite avec les parametres choisis."""
     if model_type not in ALGORITHMS:
         raise ValueError("Algorithme invalide. Choisissez CART ou C4.5.")
     if min_samples_split < 2:
-        raise ValueError("min_samples_split doit être supérieur ou égal à 2.")
+        raise ValueError("min_samples_split doit être superieur ou egal à 2.")
 
     _validate_inputs(X_train, y_train)
     full_tree = DecisionTreeClassifier(
@@ -142,7 +142,7 @@ def train_decision_tree_model(
     if model_type not in ALGORITHMS:
         raise ValueError("Algorithme invalide. Choisissez CART ou C4.5.")
     if min_samples_split < 2:
-        raise ValueError("min_samples_split doit être supérieur ou égal à 2.")
+        raise ValueError("min_samples_split doit être superieur ou égal à 2.")
 
     if X_train is None or y_train is None:
         if df is None or df.empty:
@@ -166,7 +166,7 @@ def train_decision_tree_model(
         chosen_depth = max_possible_depth
     elif max_depth < 1 or max_depth > max_possible_depth:
         depth_warning = (
-            f"Profondeur demandée ({max_depth}) hors de [1, {max_possible_depth}]. "
+            f"Profondeur demandee ({max_depth}) hors de [1, {max_possible_depth}]. "
             f"Utilisation de la profondeur maximale possible ({max_possible_depth})."
         )
         chosen_depth = max_possible_depth
@@ -186,6 +186,7 @@ def train_decision_tree_model(
     tree_image = _render_tree_plot(clf, feature_names, class_names, algo_label)
 
     return {
+        "model": clf,
         "model_type": model_type,
         "algo_label": algo_label,
         "full_name": algo["full_name"],

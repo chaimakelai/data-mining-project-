@@ -118,18 +118,6 @@
         </form>
     {% endif %}
 
-    {% if result.k_curve %}
-    <div class="chart-card">
-        <div class="chart-header">
-            <h3>Précision en fonction du nombre de voisins (k)</h3>
-            <span class="badge">Meilleur k = {{ result.k_curve.best_k }} ({{ (result.k_curve.best_accuracy * 100)|round(2) }} %)</span>
-        </div>
-        <div class="chart-image-wrap">
-            <img class="mpl-chart" src="data:image/png;base64,{{ result.k_curve.chart_b64 }}" alt="Courbe de précision KNN selon k">
-        </div>
-    </div>
-    {% endif %}
-
     <h3 class="sub-heading">Aperçu des prédictions (15 premières lignes de test)</h3>
     <div class="table-wrap">
         <table>

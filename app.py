@@ -1,4 +1,5 @@
 from flask import Flask, render_template, request, redirect, url_for, session
+from pathlib import Path
 import pandas as pd
 from src.data_loader import load_dataset
 from src.data_operations import (
@@ -19,11 +20,30 @@ from modules.preprocessing import (
     split_train_test,
     traiter_outliers_train,
 )
+from modules.evaluation import (
+    evaluate_all_models,
+    prepare_model_input,
+    plot_confusion_matrix,
+    plot_knn_k_curve,
+    plot_model_comparison,
+    plot_roc_curve,
+    plot_tree_depth_curve,
+)
 from modules.models_knn_nb import compute_knn_k_curve, save_model, train_model
 from modules.models_trees import (
     get_max_possible_depth,
     train_decision_tree_model,
 )
+from modules.prediction import (
+    build_feature_specs,
+    get_model_features,
+    load_model,
+    predict_with_model,
+    validate_and_prepare_sample,
+)
+from sklearn.naive_bayes import GaussianNB
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.tree import DecisionTreeClassifier
 from werkzeug.utils import secure_filename
 import uuid
 
@@ -36,6 +56,10 @@ archives = {}
 preprocessing_states = {}
 knn_nb_results = {}
 tree_results = {}
+trained_models = {}
+evaluation_results = {}
+prediction_results = {}
+prediction_curves = {}
 PREPROCESSING_TEST_SIZE = 0.20
 
 NAV_ITEMS = (
@@ -43,6 +67,8 @@ NAV_ITEMS = (
     {"label": "Prétraitement", "endpoint": "preprocessing", "icon": "✳"},
     {"label": "KNN & Naïve Bayes", "endpoint": "knn_nb", "icon": "◈"},
     {"label": "Arbres de Décision", "endpoint": "trees", "icon": "❖"},
+    {"label": "Évaluation", "endpoint": "evaluation", "icon": "◉"},
+    {"label": "Prédiction", "endpoint": "prediction", "icon": "↗"},
 )
 
 VALID_TABS = {
@@ -83,6 +109,17 @@ def _redirect_visualisation(df, tab="preview", selected_col="", unique_col=""):
 
 def _missing_dataset_redirect():
     return redirect(url_for("index"))
+
+
+def _build_target_class_names(preprocessing_state, encoded_y_train):
+    original_labels = pd.Series(
+        preprocessing_state["y_train_original"]
+    ).reindex(pd.Series(encoded_y_train).index)
+    class_names = {}
+    for encoded_label, original_label in zip(encoded_y_train, original_labels):
+        if pd.notna(original_label):
+            class_names.setdefault(str(encoded_label), str(original_label))
+    return class_names
 
 
 def _set_local_feedback(scope, location, message, category="success"):
@@ -163,6 +200,10 @@ def index():
             preprocessing_states.pop(token, None)
             knn_nb_results.pop(token, None)
             tree_results.pop(token, None)
+            trained_models.pop(token, None)
+            evaluation_results.pop(token, None)
+            prediction_results.pop(token, None)
+            prediction_curves.pop(token, None)
             session["filename"] = uploaded.filename
             _set_local_feedback(
                 "visualisation", "preview", "Fichier importé.", "success"
@@ -519,11 +560,28 @@ def preprocessing():
 
                     scaling_summary = {"methode": method, "colonnes": []}
                     if selected:
-                        next_state["X_train"], next_state["X_test"], _, feat_scale_summary = (
+                        raw_bounds = {
+                            str(col): {
+                                "min": float(X_train[col].min()),
+                                "max": float(X_train[col].max()),
+                            }
+                            for col in selected
+                        }
+                        next_state["X_train"], next_state["X_test"], scaler, feat_scale_summary = (
                             normaliser_donnees(X_train, X_test, selected, methode=method)
                         )
                         scaling_summary["methode"] = feat_scale_summary["methode"]
                         scaling_summary["colonnes"] = feat_scale_summary["colonnes"]
+                        scalers = list(preprocessing_state.get("scalers") or [])
+                        scalers.append(
+                            {
+                                "scaler": scaler,
+                                "columns": [str(col) for col in feat_scale_summary["colonnes"]],
+                                "method": feat_scale_summary["methode"],
+                                "raw_bounds": raw_bounds,
+                            }
+                        )
+                        next_state["scalers"] = scalers
 
                     synced_df = _sync_imputation_to_dataset(
                         df,
@@ -936,6 +994,10 @@ def reset():
     preprocessing_states.pop(token, None)
     knn_nb_results.pop(token, None)
     tree_results.pop(token, None)
+    trained_models.pop(token, None)
+    evaluation_results.pop(token, None)
+    prediction_results.pop(token, None)
+    prediction_curves.pop(token, None)
 
     session.pop("dataset_token", None)
     session.pop("filename", None)
@@ -1041,6 +1103,9 @@ def knn_nb():
                 k=k_value,
                 naive_bayes_type=naive_bayes_type,
             )
+            training_result["class_names"] = _build_target_class_names(
+                preprocessing_state, y_train_model
+            )
 
             preds = list(training_result["predictions"])
             actuals = list(training_result["actual_values"])
@@ -1076,11 +1141,16 @@ def knn_nb():
                 saved_path = save_model(training_result, safe_name)
                 saved_filename = safe_name
 
-            k_curve = None
             if algorithm == "knn":
-                k_curve = compute_knn_k_curve(
-                    preprocessing_state["X_train"], y_train_model
-                )
+                model_label = "KNN"
+            elif naive_bayes_type == "categorical":
+                model_label = "Naïve Bayes Catégoriel"
+            else:
+                model_label = "Naïve Bayes Numérique"
+            trained_models.setdefault(token, {})[model_label] = {
+                "source_state": preprocessing_state,
+                "model": training_result["model"],
+            }
 
             knn_nb_results[token] = {
                 "source_state": preprocessing_state,
@@ -1094,7 +1164,6 @@ def knn_nb():
                 "correct_count": correct_count,
                 "accuracy_pct": accuracy_pct,
                 "preview_rows": preview_rows,
-                "k_curve": k_curve,
                 "saved_filename": saved_filename,
                 "saved_path": saved_path,
             }
@@ -1217,6 +1286,12 @@ def trees():
                 X_test=preprocessing_state["X_test"],
             )
 
+            tree_label = "CART" if model_type == "cart" else "C4.5"
+            trained_models.setdefault(token, {})[tree_label] = {
+                "source_state": preprocessing_state,
+                "model": tree_result["model"],
+            }
+
             tree_results[token] = {
                 "source_state": preprocessing_state,
                 "model_type": model_type,
@@ -1292,6 +1367,516 @@ def trees():
         max_possible_depth=max_possible_depth,
         max_depth_error=max_depth_error,
         feedback=_take_local_feedback("trees"),
+    )
+
+
+@app.route("/prediction", methods=["GET", "POST"])
+def prediction():
+    token, df, _ = _get_active_state()
+    if df is None:
+        return _missing_dataset_redirect()
+
+    preprocessing_state = preprocessing_states.get(token)
+    preprocessing_ready = (
+        preprocessing_state is not None
+        and preprocessing_state.get("source_df") is df
+    )
+    if not preprocessing_ready:
+        prediction_results.pop(token, None)
+
+    candidates = {}
+    model_options = []
+    feature_specs = []
+    dataset_summary = None
+    selected_id = ""
+    if preprocessing_ready:
+        X_train = preprocessing_state["X_train"]
+        column_lookup = {str(column): column for column in X_train.columns}
+        model_sources = []
+
+        session_entries = {
+            name: entry
+            for name, entry in trained_models.get(token, {}).items()
+            if entry.get("source_state") is preprocessing_state
+        }
+        for name in ("KNN", "Naïve Bayes Numérique", "Naïve Bayes Catégoriel", "CART", "C4.5"):
+            if name in session_entries:
+                model_sources.append(
+                    (f"session:{name}", name, session_entries[name]["model"])
+                )
+
+        for model_id, label, model in model_sources:
+            features = get_model_features(model)
+            if not features:
+                features = list(X_train.columns)
+            missing = [
+                feature for feature in features
+                if str(feature) not in column_lookup
+            ]
+            non_numeric = [
+                feature for feature in features
+                if str(feature) in column_lookup
+                and (
+                    not pd.api.types.is_numeric_dtype(
+                        X_train[column_lookup[str(feature)]]
+                    )
+                    or pd.api.types.is_bool_dtype(
+                        X_train[column_lookup[str(feature)]]
+                    )
+                )
+            ]
+            feature_data = []
+            if not missing and not non_numeric:
+                feature_data = build_feature_specs(
+                    X_train,
+                    features,
+                    preprocessing_state=preprocessing_state,
+                    column_lookup=column_lookup,
+                )
+            candidate = {
+                "id": model_id,
+                "label": label,
+                "model": model,
+                "features": feature_data,
+                "compatible": not missing and not non_numeric,
+                "missing": [
+                    *[str(feature) for feature in missing],
+                    *[
+                        f"{feature} (non numérique)"
+                        for feature in non_numeric
+                    ],
+                ],
+            }
+            candidates[model_id] = candidate
+            model_options.append(
+                {
+                    "id": model_id,
+                    "label": label,
+                    "compatible": candidate["compatible"],
+                    "missing": candidate["missing"],
+                }
+            )
+
+        requested_model = (
+            request.form.get("model", "")
+            if request.method == "POST"
+            else request.args.get("model", "")
+        )
+        selected_candidate = candidates.get(requested_model)
+        if (
+            request.method != "POST"
+            and (
+                selected_candidate is None
+                or not selected_candidate["compatible"]
+            )
+        ):
+            selected_candidate = next(
+                (item for item in candidates.values() if item["compatible"]),
+                None,
+            )
+        selected_id = selected_candidate["id"] if selected_candidate else requested_model
+        if selected_candidate is not None:
+            feature_specs = selected_candidate["features"]
+
+        dataset_summary = {
+            "train_rows": len(X_train),
+            "target_col": str(preprocessing_state["target_col"]),
+            "nb_features": len(X_train.columns),
+        }
+
+    if request.method == "POST":
+        if not preprocessing_ready:
+            _set_local_feedback(
+                "prediction",
+                "predict",
+                "Effectue d'abord le split et le prétraitement dans l'onglet Prétraitement.",
+                "error",
+            )
+            return redirect(url_for("prediction"))
+
+        prediction_results.pop(token, None)
+        try:
+            candidate = candidates.get(selected_id)
+            if candidate is None or not candidate["compatible"]:
+                raise ValueError(
+                    "Choisis un modèle compatible avec les colonnes du Prétraitement."
+                )
+
+            raw_inputs = {
+                feature["column"]: request.form.get(f"feature_{index}", "")
+                for index, feature in enumerate(candidate["features"])
+            }
+            prepared_sample = validate_and_prepare_sample(
+                raw_inputs, candidate["features"]
+            )
+
+            predicted = predict_with_model(
+                candidate["model"],
+                prepared_sample,
+            )
+            y_train = preprocessing_state["y_train"]
+            if isinstance(y_train, pd.DataFrame):
+                y_train = pd.Series(
+                    y_train.to_numpy().argmax(axis=1),
+                    index=y_train.index,
+                    name=str(preprocessing_state["target_col"]),
+                )
+            class_names = (
+                candidate["model"].get("class_names", {})
+                if selected_id.startswith("saved:")
+                else _build_target_class_names(preprocessing_state, y_train)
+            )
+            prediction_results[token] = {
+                "source_state": preprocessing_state,
+                "model_id": selected_id,
+                "model_name": candidate["label"],
+                "predicted_label": class_names.get(
+                    str(predicted), str(predicted)
+                ),
+                "label_is_original": str(predicted) in class_names,
+            }
+            _set_local_feedback(
+                "prediction",
+                "predict",
+                "La classe a été prédite avec succès.",
+            )
+        except (ValueError, TypeError) as exc:
+            _set_local_feedback(
+                "prediction",
+                "predict",
+                str(exc),
+                "error",
+            )
+
+        return redirect(url_for("prediction", model=selected_id or None))
+
+    result = prediction_results.get(token)
+    if result is not None and (
+        result.get("source_state") is not preprocessing_state
+        or result.get("model_id") != selected_id
+    ):
+        prediction_results.pop(token, None)
+        result = None
+
+    return render_template(
+        "predict.html",
+        preprocessing_ready=preprocessing_ready,
+        dataset_summary=dataset_summary,
+        model_options=model_options,
+        selected_model=selected_id if preprocessing_ready else "",
+        feature_specs=feature_specs,
+        result=result,
+        feedback=_take_local_feedback("prediction"),
+    )
+
+
+@app.route("/evaluation", methods=["GET", "POST"])
+def evaluation():
+    token, df, _ = _get_active_state()
+    if df is None:
+        return _missing_dataset_redirect()
+
+    preprocessing_state = preprocessing_states.get(token)
+    preprocessing_ready = (
+        preprocessing_state is not None
+        and preprocessing_state.get("source_df") is df
+    )
+
+    session_models = {}
+    if preprocessing_ready:
+        for name, entry in trained_models.get(token, {}).items():
+            if entry.get("source_state") is preprocessing_state:
+                session_models[name] = entry["model"]
+
+    stored_result = evaluation_results.get(token)
+    if stored_result is not None and (
+        not preprocessing_ready
+        or stored_result.get("source_state") is not preprocessing_state
+    ):
+        evaluation_results.pop(token, None)
+        stored_result = None
+
+    if request.method == "POST":
+        if not preprocessing_ready:
+            _set_local_feedback(
+                "evaluation",
+                "eval",
+                "Effectue d'abord le split train/test dans l'onglet Prétraitement.",
+                "error",
+            )
+            return redirect(url_for("evaluation"))
+
+        action = request.form.get("action", "evaluate")
+        selected_model = request.form.get("selected_model", "")
+
+        if action == "analyze_k":
+            try:
+                y_train_curve = preprocessing_state["y_train"]
+                if isinstance(y_train_curve, pd.DataFrame):
+                    y_train_curve = pd.Series(
+                        y_train_curve.to_numpy().argmax(axis=1),
+                        index=y_train_curve.index,
+                        name=str(preprocessing_state["target_col"]),
+                    )
+                curve = compute_knn_k_curve(
+                    preprocessing_state["X_train"],
+                    y_train_curve,
+                )
+                if curve is None:
+                    raise ValueError(
+                        "La courbe KNN nécessite des données numériques complètes "
+                        "et au moins deux exemples par classe."
+                    )
+                prediction_curves[token] = {
+                    "source_state": preprocessing_state,
+                    **curve,
+                }
+                _set_local_feedback(
+                    "evaluation",
+                    "curve",
+                    "La précision moyenne a été calculée pour chaque valeur de k.",
+                )
+            except (ValueError, TypeError) as exc:
+                _set_local_feedback("evaluation", "curve", str(exc), "error")
+            return redirect(url_for("evaluation"))
+
+        if action == "select_model" and stored_result is not None:
+            models_map = stored_result["models_map"]
+            if selected_model in models_map:
+                y_test_eval = stored_result["y_test_eval"]
+                X_test = preprocessing_state["X_test"]
+                focus_estimator = models_map[selected_model]
+                focus_features = prepare_model_input(focus_estimator, X_test)
+                y_pred_focus = focus_estimator.predict(focus_features)
+                y_score_focus = (
+                    focus_estimator.predict_proba(focus_features)
+                    if hasattr(focus_estimator, "predict_proba")
+                    else None
+                )
+                stored_result["focus_model"] = selected_model
+                stored_result["cm_image"] = plot_confusion_matrix(
+                    y_test_eval,
+                    y_pred_focus,
+                    title=f"Matrice de confusion — {selected_model}",
+                    class_names=stored_result["target_class_names"],
+                )
+                stored_result["roc_image"] = plot_roc_curve(
+                    y_test_eval,
+                    y_score_focus,
+                    title=f"Courbe ROC — {selected_model}",
+                    model_classes=getattr(focus_estimator, "classes_", None),
+                    class_names=stored_result["target_class_names"],
+                )
+                stored_result["focus_cm"] = stored_result["raw_results"][selected_model][
+                    "confusion_matrix"
+                ].tolist()
+            return redirect(url_for("evaluation"))
+
+        eval_scope = request.form.get("eval_scope", "all")
+
+        try:
+            X_train = preprocessing_state["X_train"]
+            X_test = preprocessing_state["X_test"]
+            y_train_eval = preprocessing_state["y_train"]
+            y_test_eval = preprocessing_state["y_test"]
+
+            if isinstance(y_train_eval, pd.DataFrame):
+                y_train_eval = pd.Series(
+                    y_train_eval.to_numpy().argmax(axis=1),
+                    index=y_train_eval.index,
+                    name=str(preprocessing_state["target_col"]),
+                )
+            if isinstance(y_test_eval, pd.DataFrame):
+                y_test_eval = pd.Series(
+                    y_test_eval.to_numpy().argmax(axis=1),
+                    index=y_test_eval.index,
+                    name=str(preprocessing_state["target_col"]),
+                )
+            target_class_names = _build_target_class_names(
+                preprocessing_state, y_train_eval
+            )
+
+            if X_train.empty or X_test.empty:
+                raise ValueError("Les ensembles d'entraînement ou de test sont vides.")
+            if X_train.isna().any().any() or X_test.isna().any().any():
+                raise ValueError(
+                    "Les variables explicatives contiennent des valeurs manquantes. Impute-les dans Prétraitement."
+                )
+            if not all(
+                pd.api.types.is_numeric_dtype(X_train[col]) for col in X_train.columns
+            ):
+                raise ValueError(
+                    "Certaines variables explicatives ne sont pas numériques. Encode-les dans Prétraitement."
+                )
+            if pd.Series(y_train_eval).isna().any() or pd.Series(y_test_eval).isna().any():
+                raise ValueError(
+                    "La variable cible contient des valeurs manquantes. Impute-les dans Prétraitement."
+                )
+            if pd.Series(y_train_eval).nunique() < 2:
+                raise ValueError("La variable cible doit contenir au moins 2 classes.")
+
+            if eval_scope == "trained_only":
+                if not session_models:
+                    raise ValueError(
+                        "Aucun modèle n'a encore été entraîné dans les onglets dédiés. "
+                        "Entraîne au moins un modèle ou choisis « Évaluer les 4 modèles »."
+                    )
+                models_to_eval = dict(session_models)
+            else:
+                k_default = min(5, len(X_train))
+                if k_default % 2 == 0:
+                    k_default = max(1, k_default - 1)
+                default_factories = {
+                    "CART": lambda: DecisionTreeClassifier(criterion="gini", random_state=42),
+                    "C4.5": lambda: DecisionTreeClassifier(criterion="entropy", random_state=42),
+                    "KNN": lambda: KNeighborsClassifier(n_neighbors=k_default),
+                    "Naïve Bayes Numérique": lambda: GaussianNB(),
+                }
+                models_to_eval = {}
+                for model_name in (
+                    "CART",
+                    "C4.5",
+                    "KNN",
+                    "Naïve Bayes Numérique",
+                    "Naïve Bayes Catégoriel",
+                ):
+                    if model_name in session_models:
+                        models_to_eval[model_name] = session_models[model_name]
+                    elif model_name == "Naïve Bayes Catégoriel":
+                        try:
+                            cat_result = train_model(
+                                X_train,
+                                X_test,
+                                y_train_eval,
+                                y_test_eval,
+                                algorithm="naive_bayes",
+                                naive_bayes_type="categorical",
+                            )
+                            models_to_eval[model_name] = cat_result["model"]
+                        except ValueError:
+                            pass
+                    else:
+                        est = default_factories[model_name]()
+                        est.fit(X_train, y_train_eval)
+                        models_to_eval[model_name] = est
+
+            all_results = evaluate_all_models(models_to_eval, X_test, y_test_eval)
+
+            focus_model = (
+                selected_model
+                if selected_model in all_results
+                else max(all_results, key=lambda name: all_results[name]["accuracy"])
+            )
+            focus_estimator = models_to_eval[focus_model]
+            focus_features = prepare_model_input(focus_estimator, X_test)
+            y_pred_focus = focus_estimator.predict(focus_features)
+            y_score_focus = (
+                focus_estimator.predict_proba(focus_features)
+                if hasattr(focus_estimator, "predict_proba")
+                else None
+            )
+
+            cm_image = plot_confusion_matrix(
+                y_test_eval,
+                y_pred_focus,
+                title=f"Matrice de confusion — {focus_model}",
+                class_names=target_class_names,
+            )
+            roc_image = plot_roc_curve(
+                y_test_eval,
+                y_score_focus,
+                title=f"Courbe ROC — {focus_model}",
+                model_classes=getattr(focus_estimator, "classes_", None),
+                class_names=target_class_names,
+            )
+            comparison_image = plot_model_comparison(all_results)
+            tree_curve_image = plot_tree_depth_curve(
+                X_train, X_test, y_train_eval, y_test_eval
+            )
+
+            metrics_rows = [
+                {
+                    "name": name,
+                    "accuracy": round(res["accuracy"] * 100, 2),
+                    "precision": round(res["precision"] * 100, 2),
+                    "recall": round(res["recall"] * 100, 2),
+                    "f1_score": round(res["f1_score"] * 100, 2),
+                    "auc": round(res["auc"], 4) if res["auc"] is not None else "—",
+                    "from_session": name in session_models,
+                }
+                for name, res in all_results.items()
+            ]
+
+            evaluation_results[token] = {
+                "source_state": preprocessing_state,
+                "eval_scope": eval_scope,
+                "focus_model": focus_model,
+                "models_map": models_to_eval,
+                "raw_results": all_results,
+                "y_test_eval": y_test_eval,
+                "target_class_names": target_class_names,
+                "metrics_rows": metrics_rows,
+                "focus_cm": all_results[focus_model]["confusion_matrix"].tolist(),
+                "cm_image": cm_image,
+                "roc_image": roc_image,
+                "comparison_image": comparison_image,
+                "tree_curve_image": tree_curve_image,
+            }
+            _set_local_feedback(
+                "evaluation",
+                "eval",
+                f"Évaluation terminée ({len(all_results)} modèle(s) analysé(s)).",
+            )
+        except (ValueError, TypeError) as exc:
+            _set_local_feedback("evaluation", "eval", str(exc), "error")
+
+        return redirect(url_for("evaluation"))
+
+    dataset_summary = None
+    if preprocessing_ready:
+        X_train = preprocessing_state["X_train"]
+        X_test = preprocessing_state["X_test"]
+        non_numeric_cols = [
+            str(col)
+            for col in X_train.columns
+            if not pd.api.types.is_numeric_dtype(X_train[col])
+        ]
+        dataset_summary = {
+            "train_rows": len(X_train),
+            "test_rows": len(X_test),
+            "nb_features": len(X_train.columns),
+            "target_col": str(preprocessing_state["target_col"]),
+            "non_numeric_cols": non_numeric_cols,
+        }
+
+    model_statuses = [
+        {"name": name, "trained": name in session_models}
+        for name in (
+            "CART",
+            "C4.5",
+            "KNN",
+            "Naïve Bayes Numérique",
+            "Naïve Bayes Catégoriel",
+        )
+    ]
+
+    curve = prediction_curves.get(token)
+    if curve is not None and (
+        not preprocessing_ready
+        or curve.get("source_state") is not preprocessing_state
+    ):
+        prediction_curves.pop(token, None)
+        curve = None
+
+    return render_template(
+        "evaluation.html",
+        preprocessing_ready=preprocessing_ready,
+        dataset_summary=dataset_summary,
+        model_statuses=model_statuses,
+        has_session_models=bool(session_models),
+        result=stored_result,
+        curve=curve,
+        feedback=_take_local_feedback("evaluation"),
     )
 
 

@@ -35,7 +35,7 @@ def _mpl_figure_to_base64(fig):
 
 
 def _build_histogram_image(df, column):
-    """Trace un histogramme pour une seule colonne numérique."""
+    """Trace un histogramme pour une seule colonne numerique."""
     if not column:
         return None
 
@@ -57,7 +57,7 @@ def _build_histogram_image(df, column):
 
 
 def _build_categorical_distribution_image(df, column):
-    """Trace la distribution des modalités d'une colonne catégorielle."""
+    """Trace la distribution des modalités d'une colonne categorielle."""
     if not column:
         return None
 
@@ -85,7 +85,7 @@ def _build_categorical_distribution_image(df, column):
     return _mpl_figure_to_base64(fig)
 
 def _build_boxplot_image(df, column):
-    """Trace un box plot Seaborn pour une seule colonne numérique."""
+    """Trace un box plot Seaborn pour une seule colonne numerique."""
     if not column:
         return None
 
@@ -106,7 +106,7 @@ def _build_boxplot_image(df, column):
 
 
 def _build_grouped_boxplot_image(df, category_col, value_col):
-    """Trace un box plot Seaborn d'une variable numérique regroupée par une colonne catégorielle."""
+    """Trace un box plot d'une variable numerique regroupee par une colonne categorielle."""
     if not category_col or not value_col:
         return None
 
@@ -147,7 +147,7 @@ def _figure_html(fig):
 
 
 def _build_duplicates_table(df, columns):
-    """Construit le tableau des lignes en double (conservées + doublons à supprimer)."""
+    """Construit le tableau des lignes en double (conservees + doublons a supprimer)."""
     dup_all_mask = df.duplicated(keep=False)
     if not dup_all_mask.any():
         return ["Ligne", "Statut"] + columns, [], 0, False
@@ -168,7 +168,7 @@ def _build_duplicates_table(df, columns):
 
 
 def _build_archives_view(archives_dict):
-    """Formate les sauvegardes en mémoire pour l'affichage dans l'interface."""
+    """Formate les sauvegardes en memoire pour l'affichage dans l'interface."""
     if not archives_dict:
         return []
 
@@ -207,7 +207,7 @@ def build_visualization(
     boxplot_column="",
     target_col="",
 ):
-    """Prépare toutes les données affichées dans visualization.html."""
+    """Prepare toutes les donnees affichees dans visualization.html."""
     if df is None:
         raise ValueError("Aucun dataset n'a été fourni.")
 
@@ -237,7 +237,7 @@ def build_visualization(
         ])
 
     # Statistiques descriptives : uniquement les six mesures demandées.
-    stats_headers = ["Attribut", "Minimum", "Q1 (25%)", "Médiane (50%)",
+    stats_headers = ["Attribut", "Minimum", "Q1 (25%)", "Mediane (50%)",
                      "Q3 (75%)", "Maximum"]
     stats = []
     if numeric_columns:

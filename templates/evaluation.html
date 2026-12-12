@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block header_action %}
+<a class="topbar-button" href="{{ url_for('preprocessing') }}">Retour au prétraitement</a>
+{% endblock %}
+
+{% macro local_feedback(location) %}
+    {% if feedback and feedback.location == location %}
+        <div class="message local-message {{ feedback.category }}" role="{{ 'alert' if feedback.category == 'error' else 'status' }}" aria-live="polite">{{ feedback.message }}</div>
+    {% endif %}
+{% endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Évaluation des modèles</h1>
+    <p class="muted">Compare les performances de CART, C4.5, KNN et Naïve Bayes sur les ensembles préparés dans Prétraitement.</p>
+</div>
+
+{% if not preprocessing_ready %}
+<section class="panel model-panel">
+    <div class="empty-state">
+        <strong>Prétraitement requis :</strong> effectue d'abord le split train/test (et l'encodage numérique des attributs si nécessaire) dans l'onglet <strong>Prétraitement</strong> avant de lancer l'évaluation.
+    </div>
+    <p style="margin: 18px 0 0;">
+        <a class="primary-button" href="{{ url_for('preprocessing') }}">Aller au prétraitement</a>
+    </p>
+</section>
+{% else %}
+<section class="summary-grid">
+    <div class="summary-card"><span>Lignes d'entraînement</span><strong>{{ dataset_summary.train_rows }}</strong></div>
+    <div class="summary-card"><span>Lignes de test</span><strong>{{ dataset_summary.test_rows }}</strong></div>
+    <div class="summary-card"><span>Attributs ({{ dataset_summary.target_col }})</span><strong>{{ dataset_summary.nb_features }}</strong></div>
+</section>
+
+{% if dataset_summary.non_numeric_cols %}
+<div class="info-banner">
+    <span><strong>Attention :</strong> les colonnes suivantes ne sont pas encore numériques ({{ dataset_summary.non_numeric_cols|join(", ") }}). Encode-les dans <a class="pill-link" href="{{ url_for('preprocessing') }}">Prétraitement</a> avant l'évaluation.</span>
+</div>
+{% endif %}
+
+<section class="panel model-panel">
+    <div class="preprocess-step-heading">
+        <div><span class="step-number">1</span><h2>Configuration de l'évaluation</h2></div>
+        {% if result %}<span class="badge">{{ result.metrics_rows|length }} modèle(s) évalué(s)</span>{% endif %}
+    </div>
+    {{ local_feedback("eval") }}
+
+    <div class="eval-status-grid">
+        {% for item in model_statuses %}
+            <span class="metric-pill">
+                {{ item.name }} :
+                {% if item.trained %}
+                    <strong>Entraîné en session</strong>
+                {% else %}
+                    <span class="muted">Défaut si inclus</span>
+                {% endif %}
+            </span>
+        {% endfor %}
+    </div>
+
+    <form method="POST" class="preprocess-form">
+        <input type="hidden" name="action" value="evaluate">
+        <div class="algo-selector-grid" role="radiogroup" aria-label="Portée de l'évaluation">
+            <label class="algo-option {% if not result or result.eval_scope == 'all' %}is-selected{% endif %}" data-eval-card="all">
+                <input type="radio" name="eval_scope" value="all" {% if not result or result.eval_scope == "all" %}checked{% endif %}>
+                <span class="algo-option-title">Évaluer tous les modèles (CART, C4.5, KNN, Naïve Bayes Numérique, Naïve Bayes Catégoriel)</span>
+                <span class="algo-option-desc">Réutilise tes modèles déjà entraînés et complète les autres avec leurs paramètres standard.</span>
+            </label>
+            <label class="algo-option {% if result and result.eval_scope == 'trained_only' %}is-selected{% endif %}" data-eval-card="trained_only">
+                <input type="radio" name="eval_scope" value="trained_only" {% if result and result.eval_scope == "trained_only" %}checked{% endif %}>
+                <span class="algo-option-title">Modèles déjà entraînés uniquement</span>
+                <span class="algo-option-desc">Évalue uniquement les modèles entraînés dans les onglets KNN &amp; Naïve Bayes et Arbres de Décision.</span>
+            </label>
+        </div>
+
+        <button type="submit" class="primary-button">Lancer l'évaluation</button>
+    </form>
+</section>
+
+{% if result %}
+<section class="panel model-panel">
+    <div class="preprocess-step-heading">
+        <div><span class="step-number">2</span><h2>Métriques de performance</h2></div>
+        <span class="badge">Focus : {{ result.focus_model }}</span>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Modèle</th>
+                    <th>Origine</th>
+                    <th>Accuracy (%)</th>
+                    <th>Precision (%)</th>
+                    <th>Recall (%)</th>
+                    <th>F1-score (%)</th>
+                    <th>AUC</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in result.metrics_rows %}
+                <tr>
+                    <td><strong>{{ row.name }}</strong></td>
+                    <td>
+                        {% if row.from_session %}
+                            <span class="badge">Onglet modèle</span>
+                        {% else %}
+                            <span class="badge badge-warn">Standard</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ row.accuracy }} %</td>
+                    <td>{{ row.precision }} %</td>
+                    <td>{{ row.recall }} %</td>
+                    <td>{{ row.f1_score }} %</td>
+                    <td>{{ row.auc }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="panel model-panel">
+    <div class="preprocess-step-heading">
+        <div><span class="step-number">3</span><h2>Matrice de confusion &amp; Courbe ROC</h2></div>
+        <form method="POST" class="action-form" style="margin: 0;">
+            <input type="hidden" name="action" value="select_model">
+            <select name="selected_model" aria-label="Modèle affiché">
+                {% for row in result.metrics_rows %}
+                    <option value="{{ row.name }}" {% if row.name == result.focus_model %}selected{% endif %}>{{ row.name }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="secondary-button compact-button">Afficher ce modèle</button>
+        </form>
+    </div>
+
+    <div class="eval-charts-grid">
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3>Matrice de confusion ({{ result.focus_model }})</h3>
+            </div>
+            <div class="chart-image-wrap">
+                <img class="mpl-chart" src="{{ result.cm_image }}" alt="Matrice de confusion de {{ result.focus_model }}">
+            </div>
+        </div>
+
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3>Courbe ROC ({{ result.focus_model }})</h3>
+            </div>
+            {% if result.roc_image %}
+            <div class="chart-image-wrap">
+                <img class="mpl-chart" src="{{ result.roc_image }}" alt="Courbe ROC de {{ result.focus_model }}">
+            </div>
+            {% else %}
+            <div class="empty-state">Courbe ROC indisponible pour cette configuration de classes ou ce modèle.</div>
+            {% endif %}
+        </div>
+    </div>
+</section>
+
+<section class="panel model-panel">
+    <div class="preprocess-step-heading">
+        <div><span class="step-number">4</span><h2>Comparaison &amp; sensibilité des hyperparamètres</h2></div>
+    </div>
+
+    {% if result.comparison_image %}
+    <div class="chart-card">
+        <div class="chart-header">
+            <h3>Comparaison globale des modèles</h3>
+        </div>
+        <div class="chart-image-wrap">
+            <img class="mpl-chart" src="{{ result.comparison_image }}" alt="Comparaison des performances des modèles">
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="eval-charts-grid">
+        <div class="chart-card">
+            <div class="chart-header" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                <h3>Précision KNN selon k</h3>
+                {% if curve %}<span class="badge">Meilleur k : {{ curve.best_k }}</span>{% endif %}
+            </div>
+            {{ local_feedback("curve") }}
+            <p class="muted" style="margin: 8px 0 12px;">Compare l'accuracy moyenne en validation croisée pour les valeurs impaires de k (sur X_train et y_train préparés).</p>
+            <form method="POST" class="action-form" style="margin: 0 0 14px;">
+                <input type="hidden" name="action" value="analyze_k">
+                <button type="submit" class="secondary-button">Calculer la précision selon k</button>
+            </form>
+            {% if curve %}
+            <div class="metric-pills prediction-metrics">
+                <span class="metric-pill">Meilleur k : <strong>{{ curve.best_k }}</strong></span>
+                <span class="metric-pill">Accuracy moyenne : <strong>{{ "%.2f"|format(curve.best_accuracy * 100) }} %</strong></span>
+                <span class="metric-pill">Validation croisée : <strong>{{ curve.cv }} plis</strong></span>
+            </div>
+            <div class="chart-image-wrap">
+                <img class="mpl-chart" src="data:image/png;base64,{{ curve.chart_b64 }}" alt="Precision en fonction du nombre de voisins (k)">
+            </div>
+            {% endif %}
+        </div>
+
+        {% if result.tree_curve_image %}
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3>Précision selon la profondeur (CART vs C4.5)</h3>
+            </div>
+            <div class="chart-image-wrap">
+                <img class="mpl-chart" src="{{ result.tree_curve_image }}" alt="Courbe de précision selon la profondeur des arbres">
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const evalRadios = document.querySelectorAll('input[name="eval_scope"]');
+const evalCards = document.querySelectorAll('[data-eval-card]');
+
+evalRadios.forEach((radio) => {
+    radio.addEventListener('change', () => {
+        evalCards.forEach((card) => {
+            card.classList.toggle('is-selected', card.dataset.evalCard === radio.value);
+        });
+    });
+});
+</script>
+{% endblock %}

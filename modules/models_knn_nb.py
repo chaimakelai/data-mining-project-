@@ -1,8 +1,4 @@
-"""Partie membre 4 : entraînement KNN et Naïve Bayes (sans séparation train/test).
 
-Reçoit les ensembles d'entraînement et de test déjà préparés, entraîne le modèle
-choisi et renvoie les prédictions. Les métriques et l'interface sont gérées ailleurs.
-"""
 
 import base64
 from io import BytesIO
@@ -21,22 +17,22 @@ from sklearn.neighbors import KNeighborsClassifier
 
 def train_model(X_train, X_test, y_train, y_test, algorithm, k=5,
                 naive_bayes_type="gaussian"):
-    """Entraîne KNN ou Naïve Bayes sur X_train/y_train et prédit sur X_test."""
+    """Entraine KNN ou Naive Bayes sur X_train/y_train et predit sur X_test."""
     X_train_df = pd.DataFrame(X_train).copy()
     X_test_df = pd.DataFrame(X_test).copy()
     y_train_s = pd.Series(y_train).reset_index(drop=True)
     y_test_s = pd.Series(y_test).reset_index(drop=True)
 
     if X_train_df.empty or X_test_df.empty:
-        raise ValueError("Les ensembles d'entraînement ou de test sont vides.")
+        raise ValueError("Les ensembles d'entrainement ou de test sont vides.")
     if set(X_test_df.columns) != set(X_train_df.columns):
-        raise ValueError("Les ensembles d'entraînement et de test doivent avoir les mêmes colonnes.")
+        raise ValueError("Les ensembles d'entrainement et de test doivent avoir les memes colonnes.")
     if y_train_s.isna().any() or y_test_s.isna().any():
         raise ValueError("La variable cible ne doit pas contenir de valeurs manquantes.")
     if y_train_s.nunique() < 2:
         raise ValueError("La variable cible doit contenir au moins deux classes.")
     if algorithm == "knn" and (k < 1 or k % 2 == 0):
-        raise ValueError("k doit être un nombre impair positif.")
+        raise ValueError("k doit etre un nombre impair positif.")
 
     if algorithm == "knn":
         used_cols = [
@@ -45,11 +41,11 @@ def train_model(X_train, X_test, y_train, y_test, algorithm, k=5,
             and not pd.api.types.is_bool_dtype(X_train_df[column])
         ]
         if not used_cols:
-            raise ValueError("Aucune variable numérique disponible pour l'entraînement.")
+            raise ValueError("Aucune variable numerique disponible pour l'entrainement.")
         X_train_df = X_train_df[used_cols]
         X_test_df = X_test_df[used_cols]
         if k > len(X_train_df):
-            raise ValueError("k ne peut pas être supérieur au nombre de lignes d'entraînement.")
+            raise ValueError("k ne peut pas etre superieur au nombre de lignes d'entrainement.")
         model = KNeighborsClassifier(n_neighbors=k)
     elif algorithm == "naive_bayes":
         if naive_bayes_type == "gaussian":
@@ -82,17 +78,28 @@ def train_model(X_train, X_test, y_train, y_test, algorithm, k=5,
                     and np.all(test_array == np.floor(test_array))
                 ):
                     used_cols.append(column)
-            model = CategoricalNB()
+            if not used_cols:
+                raise ValueError(
+                    "Aucune variable compatible disponible pour ce type de Naive Bayes."
+                )
+            X_train_df = X_train_df[used_cols].astype(int)
+            X_test_df = X_test_df[used_cols].astype(int)
+            min_categories = [
+                max(2, int(max(X_train_df[col].max(), X_test_df[col].max())) + 1)
+                for col in used_cols
+            ]
+            model = CategoricalNB(min_categories=min_categories)
         else:
-            raise ValueError("Type de Naïve Bayes non reconnu.")
+            raise ValueError("Type de Naive Bayes non reconnu.")
         if not used_cols:
             raise ValueError(
-                "Aucune variable compatible disponible pour ce type de Naïve Bayes."
+                "Aucune variable compatible disponible pour ce type de Naive Bayes."
             )
-        X_train_df = X_train_df[used_cols]
-        X_test_df = X_test_df[used_cols]
+        if naive_bayes_type != "categorical":
+            X_train_df = X_train_df[used_cols]
+            X_test_df = X_test_df[used_cols]
     else:
-        raise ValueError("Choisis KNN ou Naïve Bayes.")
+        raise ValueError("Choisis KNN ou Naive Bayes.")
 
     model.fit(X_train_df, y_train_s)
     predictions = model.predict(X_test_df)
@@ -108,13 +115,13 @@ def train_model(X_train, X_test, y_train, y_test, algorithm, k=5,
         "parameters": (
             {"Algorithme": "KNN", "Nombre de voisins k": k}
             if algorithm == "knn"
-            else {"Algorithme": "Naïve Bayes", "Type": naive_bayes_type}
+            else {"Algorithme": "Naive Bayes", "Type": naive_bayes_type}
         ),
     }
 
 
 def save_model(training_result, filename):
-    """Sauvegarde le modèle (et le scaler éventuel) pour le module prédiction."""
+    """Sauvegarde le modele (et le scaler eventuel) pour le module prediction."""
     folder = Path(__file__).resolve().parent / "models"
     folder.mkdir(exist_ok=True)
     path = folder / filename
@@ -123,6 +130,7 @@ def save_model(training_result, filename):
             "model": training_result["model"],
             "scaler": training_result.get("scaler"),
             "used_cols": training_result.get("used_cols", []),
+            "class_names": training_result.get("class_names", {}),
         },
         path,
     )
@@ -130,7 +138,7 @@ def save_model(training_result, filename):
 
 
 def compute_knn_k_curve(X_train, y_train, max_k=20):
-    """Calcule la précision par validation croisée selon k et génère le graphique base64."""
+    """Calcule la precision par validation croisee selon k et genere le graphique base64."""
     X_train_df = pd.DataFrame(X_train).copy()
     y_train_s = pd.Series(y_train).reset_index(drop=True)
 
@@ -173,9 +181,9 @@ def compute_knn_k_curve(X_train, y_train, max_k=20):
         color="#668957",
     )
     ax.scatter([best_k], [best_accuracy], color="#344337", s=70, zorder=5)
-    ax.set_title("Précision en fonction du nombre de voisins (k)", fontsize=13, fontweight="bold", color="#344337", pad=12)
+    ax.set_title("Precision en fonction du nombre de voisins (k)", fontsize=13, fontweight="bold", color="#344337", pad=12)
     ax.set_xlabel("Nombre de voisins (k)", fontsize=11, color="#344337")
-    ax.set_ylabel(f"Précision moyenne (CV={cv})", fontsize=11, color="#344337")
+    ax.set_ylabel(f"Precision moyenne (CV={cv})", fontsize=11, color="#344337")
     ax.set_xticks(k_values)
     ax.tick_params(colors="#758174")
     ax.grid(True, linestyle="--", alpha=0.55, color="#cfe0c6")

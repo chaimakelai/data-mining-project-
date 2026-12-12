@@ -14,6 +14,7 @@ Cette application Flask permet d'importer des fichiers CSV, Excel (.xlsx/.xls) e
 - Navigation par onglets et filtre par variable
 - Prétraitement par étapes : split fixe 80/20, imputation et encodage ajustés sur train, gestion des outliers sur train, normalisation ajustée sur train puis appliquée à train/test
 - État train/test conservé en mémoire et isolé du dataset de visualisation
+- Onglet Prédiction dédié : réutilisation des modèles entraînés, alignement des colonnes préparées, affichage de la classe d'origine et précision KNN selon k
 - Navigation latérale extensible entre Visualisation et Prétraitement
 
 ## Installation sous Windows
