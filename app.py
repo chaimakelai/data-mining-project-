@@ -20,6 +20,10 @@ from modules.preprocessing import (
     traiter_outliers_train,
 )
 from modules.models_knn_nb import compute_knn_k_curve, save_model, train_model
+from modules.models_trees import (
+    get_max_possible_depth,
+    train_decision_tree_model,
+)
 from werkzeug.utils import secure_filename
 import uuid
 
@@ -31,12 +35,14 @@ datasets = {}
 archives = {}
 preprocessing_states = {}
 knn_nb_results = {}
+tree_results = {}
 PREPROCESSING_TEST_SIZE = 0.20
 
 NAV_ITEMS = (
     {"label": "Visualisation", "endpoint": "visualisation", "icon": "◫"},
     {"label": "Prétraitement", "endpoint": "preprocessing", "icon": "✳"},
     {"label": "KNN & Naïve Bayes", "endpoint": "knn_nb", "icon": "◈"},
+    {"label": "Arbres de Décision", "endpoint": "trees", "icon": "❖"},
 )
 
 VALID_TABS = {
@@ -156,6 +162,7 @@ def index():
             archives[token] = {}
             preprocessing_states.pop(token, None)
             knn_nb_results.pop(token, None)
+            tree_results.pop(token, None)
             session["filename"] = uploaded.filename
             _set_local_feedback(
                 "visualisation", "preview", "Fichier importé.", "success"
@@ -928,6 +935,7 @@ def reset():
         del archives[token]
     preprocessing_states.pop(token, None)
     knn_nb_results.pop(token, None)
+    tree_results.pop(token, None)
 
     session.pop("dataset_token", None)
     session.pop("filename", None)
@@ -1132,6 +1140,158 @@ def knn_nb():
         options=options,
         result=stored_result,
         feedback=_take_local_feedback("knn_nb"),
+    )
+
+
+@app.route("/trees", methods=["GET", "POST"])
+def trees():
+    token, df, _ = _get_active_state()
+    if df is None:
+        return _missing_dataset_redirect()
+
+    preprocessing_state = preprocessing_states.get(token)
+    preprocessing_ready = (
+        preprocessing_state is not None
+        and preprocessing_state.get("source_df") is df
+    )
+
+    stored_result = tree_results.get(token)
+    if stored_result is not None and (
+        not preprocessing_ready
+        or stored_result.get("source_state") is not preprocessing_state
+    ):
+        tree_results.pop(token, None)
+        stored_result = None
+
+    if request.method == "POST":
+        if not preprocessing_ready:
+            _set_local_feedback(
+                "trees",
+                "train",
+                "Effectue d'abord le split train/test dans l'onglet Prétraitement.",
+                "error",
+            )
+            return redirect(url_for("trees"))
+
+        model_type = request.form.get("model_type", "cart")
+        raw_max_depth = request.form.get("max_depth", "").strip()
+        raw_min_samples_split = request.form.get("min_samples_split", "2").strip()
+
+        try:
+            max_depth_val = int(raw_max_depth) if raw_max_depth else None
+        except ValueError:
+            _set_local_feedback(
+                "trees",
+                "train",
+                "max_depth doit être un nombre entier.",
+                "error",
+            )
+            return redirect(url_for("trees"))
+
+        try:
+            min_samples_split_val = int(raw_min_samples_split)
+        except ValueError:
+            _set_local_feedback(
+                "trees",
+                "train",
+                "min_samples_split doit être un entier supérieur ou égal à 2.",
+                "error",
+            )
+            return redirect(url_for("trees"))
+
+        try:
+            y_train_model = preprocessing_state["y_train"]
+            if isinstance(y_train_model, pd.DataFrame):
+                y_train_model = pd.Series(
+                    y_train_model.to_numpy().argmax(axis=1),
+                    index=y_train_model.index,
+                    name=str(preprocessing_state["target_col"]),
+                )
+
+            tree_result = train_decision_tree_model(
+                model_type=model_type,
+                max_depth=max_depth_val,
+                min_samples_split=min_samples_split_val,
+                X_train=preprocessing_state["X_train"],
+                y_train=y_train_model,
+                X_test=preprocessing_state["X_test"],
+            )
+
+            tree_results[token] = {
+                "source_state": preprocessing_state,
+                "model_type": model_type,
+                "max_depth_input": raw_max_depth if raw_max_depth else "",
+                "min_samples_split": min_samples_split_val,
+                **tree_result,
+            }
+            _set_local_feedback(
+                "trees",
+                "train",
+                f"{tree_result['full_name']} entraîné avec succès.",
+            )
+        except (ValueError, TypeError) as exc:
+            _set_local_feedback("trees", "train", str(exc), "error")
+
+        return redirect(url_for("trees"))
+
+    dataset_summary = None
+    max_possible_depth = None
+    max_depth_error = None
+    model_type = stored_result["model_type"] if stored_result else "cart"
+    min_samples_split_value = (
+        stored_result["min_samples_split"] if stored_result else 2
+    )
+    if preprocessing_ready:
+        X_train = preprocessing_state["X_train"]
+        X_test = preprocessing_state["X_test"]
+        non_numeric_cols = [
+            str(col)
+            for col in X_train.columns
+            if not pd.api.types.is_numeric_dtype(X_train[col])
+        ]
+        dataset_summary = {
+            "train_rows": len(X_train),
+            "test_rows": len(X_test),
+            "nb_features": len(X_train.columns),
+            "target_col": str(preprocessing_state["target_col"]),
+            "non_numeric_cols": non_numeric_cols,
+        }
+        y_train_for_depth = preprocessing_state["y_train"]
+        if isinstance(y_train_for_depth, pd.DataFrame):
+            y_train_for_depth = pd.Series(
+                y_train_for_depth.to_numpy().argmax(axis=1),
+                index=y_train_for_depth.index,
+                name=str(preprocessing_state["target_col"]),
+            )
+        try:
+            max_possible_depth = (
+                stored_result["max_possible_depth"]
+                if stored_result
+                else get_max_possible_depth(
+                    X_train,
+                    y_train_for_depth,
+                    model_type=model_type,
+                    min_samples_split=min_samples_split_value,
+                )
+            )
+        except (ValueError, TypeError) as exc:
+            max_depth_error = str(exc)
+
+    options = {
+        "model_type": model_type,
+        "max_depth": stored_result["max_depth_input"] if stored_result else "",
+        "min_samples_split": min_samples_split_value,
+    }
+
+    return render_template(
+        "trees.html",
+        preprocessing_ready=preprocessing_ready,
+        dataset_summary=dataset_summary,
+        options=options,
+        result=stored_result,
+        max_possible_depth=max_possible_depth,
+        max_depth_error=max_depth_error,
+        feedback=_take_local_feedback("trees"),
     )
 
 

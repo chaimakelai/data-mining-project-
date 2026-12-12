@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block header_action %}
+<a class="topbar-button" href="{{ url_for('preprocessing') }}">Retour au prétraitement</a>
+{% endblock %}
+
+{% macro local_feedback(location) %}
+    {% if feedback and feedback.location == location %}
+        <div class="message local-message {{ feedback.category }}" role="{{ 'alert' if feedback.category == 'error' else 'status' }}" aria-live="polite">{{ feedback.message }}</div>
+    {% endif %}
+{% endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Arbres de Décision</h1>
+    <p class="muted">Entraîne et visualise un arbre CART (indice de Gini) ou C4.5 (entropie) sur les données préparées dans Prétraitement.</p>
+</div>
+
+{% if not preprocessing_ready %}
+<section class="panel model-panel">
+    <div class="empty-state">
+        <strong>Prétraitement requis :</strong> effectue d'abord le split train/test (et l'encodage numérique des attributs si nécessaire) dans l'onglet <strong>Prétraitement</strong> avant d'entraîner un arbre de décision.
+    </div>
+    <p style="margin: 18px 0 0;">
+        <a class="primary-button" href="{{ url_for('preprocessing') }}">Aller au prétraitement</a>
+    </p>
+</section>
+{% else %}
+<section class="summary-grid">
+    <div class="summary-card"><span>Lignes d'entraînement</span><strong>{{ dataset_summary.train_rows }}</strong></div>
+    <div class="summary-card"><span>Lignes de test</span><strong>{{ dataset_summary.test_rows }}</strong></div>
+    <div class="summary-card"><span>Attributs ({{ dataset_summary.target_col }})</span><strong>{{ dataset_summary.nb_features }}</strong></div>
+</section>
+
+{% if dataset_summary.non_numeric_cols %}
+<div class="info-banner">
+    <span><strong>Attention :</strong> les colonnes suivantes ne sont pas encore numériques ({{ dataset_summary.non_numeric_cols|join(", ") }}). Encode-les dans <a class="pill-link" href="{{ url_for('preprocessing') }}">Prétraitement</a> avant l'entraînement.</span>
+</div>
+{% endif %}
+
+<section class="panel model-panel">
+    <div class="preprocess-step-heading">
+        <div><span class="step-number">1</span><h2>Configuration de l'arbre</h2></div>
+        {% if result %}<span class="badge">{{ result.algo_label }} entraîné</span>{% endif %}
+    </div>
+    {{ local_feedback("train") }}
+
+    <form method="POST" class="preprocess-form">
+        <div class="algo-selector-grid" role="radiogroup" aria-label="Choix de l'algorithme d'arbre">
+            <label class="algo-option {% if options.model_type == 'cart' %}is-selected{% endif %}" data-tree-card="cart">
+                <input type="radio" name="model_type" value="cart" {% if options.model_type == "cart" %}checked{% endif %}>
+                <span class="algo-option-title">CART (gini)</span>
+                <span class="algo-option-desc">Critère d'impureté de Gini pour des divisions binaires optimales.</span>
+            </label>
+            <label class="algo-option {% if options.model_type == 'c45' %}is-selected{% endif %}" data-tree-card="c45">
+                <input type="radio" name="model_type" value="c45" {% if options.model_type == "c45" %}checked{% endif %}>
+                <span class="algo-option-title">C4.5 (entropy)</span>
+                <span class="algo-option-desc">Critère d'entropie et de gain d'information.</span>
+            </label>
+        </div>
+
+        <div class="model-param-box">
+            <div class="tree-params-grid">
+                <label>
+                    Profondeur personnalisée (optionnelle)
+                    <input class="text-input" type="number" name="max_depth" min="1" {% if max_possible_depth %}max="{{ max_possible_depth }}"{% endif %} value="{{ options.max_depth }}" placeholder="Vide = profondeur maximale">
+                </label>
+                <label>
+                    Échantillons min. pour diviser (min_samples_split)
+                    <input class="text-input" type="number" name="min_samples_split" min="2" value="{{ options.min_samples_split }}" required>
+                </label>
+            </div>
+            {% if max_possible_depth %}
+                <p class="model-param-hint">Profondeur maximale possible : <strong>{{ max_possible_depth }}</strong>. Sans profondeur personnalisée, l'arbre utilise cette profondeur.</p>
+            {% elif max_depth_error %}
+                <p class="model-param-hint">{{ max_depth_error }}</p>
+            {% endif %}
+        </div>
+
+        <button type="submit" class="primary-button">Entraîner et tracer l'arbre</button>
+    </form>
+</section>
+
+{% if result %}
+<section class="panel model-panel">
+    <div class="preprocess-step-heading">
+        <div><span class="step-number">2</span><h2>Résultats &amp; visualisation de l'arbre</h2></div>
+        <span class="badge">{{ result.criterion_label }}</span>
+    </div>
+
+    {% if result.depth_warning %}
+    <div class="info-banner" role="status">
+        <span><strong>Ajustement automatique :</strong> {{ result.depth_warning }}</span>
+    </div>
+    {% endif %}
+
+    <div class="metric-pills">
+        <span class="metric-pill">Algorithme : <strong>{{ result.algo_label }}</strong></span>
+        <span class="metric-pill">Profondeur maximale possible : <strong>{{ result.max_possible_depth }}</strong></span>
+        <span class="metric-pill">Profondeur réelle : <strong>{{ result.actual_depth }}</strong></span>
+        <span class="metric-pill">Feuilles : <strong>{{ result.n_leaves }}</strong></span>
+        <span class="metric-pill">Train : <strong>{{ result.train_count }}</strong></span>
+        <span class="metric-pill">Test : <strong>{{ result.test_count }}</strong></span>
+    </div>
+
+    <div class="tree-classes-row">
+        <span class="tree-classes-label">Classes :</span>
+        {% for cls in result.class_names %}
+            <span class="badge">{{ cls }}</span>
+        {% endfor %}
+    </div>
+
+    <div class="chart-card">
+        <div class="chart-header">
+            <h3>{{ result.full_name }}</h3>
+            <span class="muted">Profondeur : {{ result.actual_depth }} · Feuilles : {{ result.n_leaves }}</span>
+        </div>
+        <div class="chart-image-wrap">
+            <img class="mpl-chart" src="{{ result.tree_image }}" alt="Visualisation de l'arbre de décision {{ result.algo_label }}">
+        </div>
+    </div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const treeRadios = document.querySelectorAll('input[name="model_type"]');
+const treeCards = document.querySelectorAll('[data-tree-card]');
+
+treeRadios.forEach((radio) => {
+    radio.addEventListener('change', () => {
+        treeCards.forEach((card) => {
+            card.classList.toggle('is-selected', card.dataset.treeCard === radio.value);
+        });
+    });
+});
+</script>
+{% endblock %}
