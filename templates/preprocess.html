@@ -173,39 +173,38 @@
             {% if result.summaries.outliers is defined %}<span class="badge">Terminé</span>{% endif %}
         </div>
         {{ local_feedback("outliers") }}
-        <p class="muted">Détection IQR calculée sur train uniquement (attributs et/ou cible). Le clip de la cible s'applique à train et test ; la suppression ne retire que les lignes atypiques de train.</p>
+        <p class="muted">Détection IQR calculée sur les attributs numériques d’origine, uniquement sur train. La suppression ne retire que les lignes atypiques de train.</p>
         <form method="POST" class="preprocess-form">
             <input type="hidden" name="stage" value="outliers">
-            <fieldset class="preprocess-fieldset">
-                <label>
-                    Attributs numériques à examiner
-                    <select name="columns" multiple size="5">
-                        {% for column in numeric_columns %}
-                            <option value="{{ column }}" {% if column in options.outliers.columns|default([]) %}selected{% endif %}>{{ column }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label class="checkbox-label preprocess-checkbox">
-                    <input type="checkbox" name="outliers_target" {% if options.outliers.outliers_target|default(false) %}checked{% endif %}>
-                    Traiter les outliers de la cible « {{ result.split.target_col }} »
-                </label>
-                <label>
-                    Action
-                    <select name="action" required>
-                        <option value="keep" {% if options.outliers.action == "keep" %}selected{% endif %}>Détecter et garder</option>
-                        <option value="clip" {% if options.outliers.action == "clip" %}selected{% endif %}>Borner (clip)</option>
-                        <option value="drop" {% if options.outliers.action == "drop" %}selected{% endif %}>Supprimer les lignes (train)</option>
-                    </select>
-                </label>
-                <button type="submit" class="primary-button compact-button">Détecter / traiter</button>
+            <fieldset class="preprocess-fieldset" {% if not original_numeric_columns %}disabled{% endif %}>
+                {% if original_numeric_columns %}
+                    <label>
+                        Attributs numériques à examiner
+                        <select name="columns" multiple size="5">
+                            {% for column in original_numeric_columns %}
+                                <option value="{{ column }}" {% if column in options.outliers.columns|default([]) %}selected{% endif %}>{{ column }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                {% endif %}
+                {% if original_numeric_columns %}
+                    <label>
+                        Action
+                        <select name="action" required>
+                            <option value="keep" {% if options.outliers.action == "keep" %}selected{% endif %}>Détecter et garder</option>
+                            <option value="clip" {% if options.outliers.action == "clip" %}selected{% endif %}>Borner (clip)</option>
+                            <option value="drop" {% if options.outliers.action == "drop" %}selected{% endif %}>Supprimer les lignes (train)</option>
+                        </select>
+                    </label>
+                    <button type="submit" class="primary-button compact-button">Détecter / traiter</button>
+                {% else %}
+                    <p class="muted">Aucun attribut numérique d’origine disponible pour la détection d'outliers.</p>
+                {% endif %}
             </fieldset>
         </form>
         {% if result.summaries.outliers is defined %}
             {% if result.summaries.outliers.nb_outliers_train is defined %}
                 <p class="stage-result">Attributs : {{ result.summaries.outliers.nb_outliers_train }} ligne(s) atypique(s) sur train · action : {{ result.summaries.outliers.action }}{% if result.summaries.outliers.action == "drop" %} · {{ result.summaries.outliers.nb_lignes_supprimees_train }} supprimée(s){% endif %}.</p>
-            {% endif %}
-            {% if result.summaries.outliers.cible %}
-                <p class="stage-result">Cible « {{ result.summaries.outliers.cible.nom }} » : {{ result.summaries.outliers.cible.nb_outliers_train }} ligne(s) atypique(s) sur train (IQR [{{ "%.3f"|format(result.summaries.outliers.cible.lower_bound) }}, {{ "%.3f"|format(result.summaries.outliers.cible.upper_bound) }}]) · action : {{ result.summaries.outliers.cible.action }}{% if result.summaries.outliers.cible.action == "drop" %} · {{ result.summaries.outliers.cible.nb_lignes_supprimees_train }} supprimée(s){% endif %}.</p>
             {% endif %}
         {% endif %}
     </section>
@@ -216,30 +215,34 @@
             {% if result.summaries.scaling is defined %}<span class="badge">Terminé</span>{% endif %}
         </div>
         {{ local_feedback("scale") }}
-        <p class="muted">Le scaler est ajusté sur train puis appliqué à train et test (attributs numériques et/ou cible numérique) et synchronisé avec Visualisation.</p>
+        <p class="muted">Le scaler est ajusté sur les attributs numériques d’origine dans train puis appliqué à train et test, sans traiter les colonnes créées par l'encodage.</p>
         <form method="POST" class="preprocess-form">
             <input type="hidden" name="stage" value="scale">
-            <fieldset class="preprocess-fieldset">
-                <label>
-                    Méthode
-                    <select name="method" required>
-                        <option value="standard" {% if options.scaling.method == "standard" %}selected{% endif %}>Standard (z-score)</option>
-                        <option value="minmax" {% if options.scaling.method == "minmax" %}selected{% endif %}>Min-max</option>
-                    </select>
-                </label>
-                <label>
-                    Attributs numériques
-                    <select name="columns" multiple size="5">
-                        {% for column in numeric_columns %}
-                            <option value="{{ column }}" {% if column in options.scaling.columns|default([]) %}selected{% endif %}>{{ column }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label class="checkbox-label preprocess-checkbox">
-                    <input type="checkbox" name="scale_target" {% if options.scaling.scale_target|default(false) %}checked{% endif %}>
-                    Normaliser la cible « {{ result.split.target_col }} »
-                </label>
-                <button type="submit" class="primary-button compact-button">Appliquer la normalisation</button>
+            <fieldset class="preprocess-fieldset" {% if not original_numeric_columns %}disabled{% endif %}>
+                {% if original_numeric_columns %}
+                    <label>
+                        Méthode
+                        <select name="method" required>
+                            <option value="standard" {% if options.scaling.method == "standard" %}selected{% endif %}>Standard (z-score)</option>
+                            <option value="minmax" {% if options.scaling.method == "minmax" %}selected{% endif %}>Min-max</option>
+                        </select>
+                    </label>
+                {% endif %}
+                {% if original_numeric_columns %}
+                    <label>
+                        Attributs numériques
+                        <select name="columns" multiple size="5">
+                            {% for column in original_numeric_columns %}
+                                <option value="{{ column }}" {% if column in options.scaling.columns|default([]) %}selected{% endif %}>{{ column }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                {% endif %}
+                {% if original_numeric_columns %}
+                    <button type="submit" class="primary-button compact-button">Appliquer la normalisation</button>
+                {% else %}
+                    <p class="muted">Aucune colonne numérique disponible pour la normalisation.</p>
+                {% endif %}
             </fieldset>
         </form>
         {% if result.summaries.scaling is defined %}

@@ -15,12 +15,12 @@ from modules.preprocessing import (
     encoder_cible,
     encoder_colonnes_categorielles,
     imputer_valeurs_manquantes,
-    normaliser_cible,
     normaliser_donnees,
     split_train_test,
-    traiter_outliers_cible,
     traiter_outliers_train,
 )
+from modules.models_knn_nb import compute_knn_k_curve, save_model, train_model
+from werkzeug.utils import secure_filename
 import uuid
 
 app = Flask(__name__)
@@ -30,11 +30,13 @@ app.secret_key = "change-this-secret-key"
 datasets = {}
 archives = {}
 preprocessing_states = {}
+knn_nb_results = {}
 PREPROCESSING_TEST_SIZE = 0.20
 
 NAV_ITEMS = (
     {"label": "Visualisation", "endpoint": "visualisation", "icon": "◫"},
     {"label": "Prétraitement", "endpoint": "preprocessing", "icon": "✳"},
+    {"label": "KNN & Naïve Bayes", "endpoint": "knn_nb", "icon": "◈"},
 )
 
 VALID_TABS = {
@@ -153,6 +155,7 @@ def index():
             datasets[token] = df
             archives[token] = {}
             preprocessing_states.pop(token, None)
+            knn_nb_results.pop(token, None)
             session["filename"] = uploaded.filename
             _set_local_feedback(
                 "visualisation", "preview", "Fichier importé.", "success"
@@ -426,12 +429,20 @@ def preprocessing():
                     )
                 elif stage == "outliers":
                     selected = resolve_columns("columns", X_train)
-                    outliers_target = request.form.get("outliers_target") == "on"
+                    original_numeric_names = {
+                        str(column)
+                        for column in preprocessing_state["source_df"]
+                        .select_dtypes(include="number")
+                        .columns
+                        if str(column) != str(preprocessing_state["target_col"])
+                    }
+                    selected = [
+                        column for column in selected
+                        if str(column) in original_numeric_names
+                    ]
                     action = request.form.get("action", "")
-                    if not selected and not outliers_target:
-                        raise ValueError(
-                            "Sélectionne au moins un attribut numérique ou coche la cible."
-                        )
+                    if not selected:
+                        raise ValueError("Sélectionne au moins un attribut numérique.")
 
                     cur_X_train = X_train
                     cur_y_train = preprocessing_state["y_train"]
@@ -463,29 +474,6 @@ def preprocessing():
                                         X_test[column],
                                     )
 
-                    if outliers_target:
-                        cur_X_train, cur_y_train, cur_y_test, target_outlier_summary = (
-                            traiter_outliers_cible(
-                                cur_X_train,
-                                cur_y_train,
-                                cur_y_test,
-                                action,
-                            )
-                        )
-                        outlier_summary["cible"] = target_outlier_summary
-                        if action == "drop":
-                            dropped_t = target_outlier_summary["outliers_train_idx"]
-                            cur_y_train_orig = cur_y_train_orig.drop(index=dropped_t, errors="ignore")
-                            synced_df = synced_df.drop(index=dropped_t, errors="ignore")
-                        elif action == "clip":
-                            cur_y_train_orig = cur_y_train.copy()
-                            cur_y_test_orig = cur_y_test.copy()
-                            target_col = preprocessing_state["target_col"]
-                            if target_col in synced_df.columns:
-                                _sync_column_values(
-                                    synced_df, target_col, cur_y_train, cur_y_test
-                                )
-
                     next_state["X_train"] = cur_X_train
                     next_state["y_train"] = cur_y_train
                     next_state["y_test"] = cur_y_test
@@ -501,42 +489,34 @@ def preprocessing():
                     options["outliers"] = {
                         "action": action,
                         "columns": [str(column) for column in selected],
-                        "outliers_target": outliers_target,
                     }
                     _set_local_feedback(
                         "preprocessing", "outliers", "Outliers traités."
                     )
                 elif stage == "scale":
                     selected = resolve_columns("columns", X_train)
-                    scale_target = request.form.get("scale_target") == "on"
+                    original_numeric_names = {
+                        str(column)
+                        for column in preprocessing_state["source_df"]
+                        .select_dtypes(include="number")
+                        .columns
+                        if str(column) != str(preprocessing_state["target_col"])
+                    }
+                    selected = [
+                        column for column in selected
+                        if str(column) in original_numeric_names
+                    ]
                     method = request.form.get("method", "")
-                    if not selected and not scale_target:
-                        raise ValueError(
-                            "Sélectionne au moins un attribut numérique ou coche la cible."
-                        )
+                    if not selected:
+                        raise ValueError("Sélectionne au moins un attribut numérique.")
 
-                    scaling_summary = {"methode": method, "colonnes": [], "cible": None}
+                    scaling_summary = {"methode": method, "colonnes": []}
                     if selected:
                         next_state["X_train"], next_state["X_test"], _, feat_scale_summary = (
                             normaliser_donnees(X_train, X_test, selected, methode=method)
                         )
                         scaling_summary["methode"] = feat_scale_summary["methode"]
                         scaling_summary["colonnes"] = feat_scale_summary["colonnes"]
-
-                    if scale_target:
-                        next_y_train, next_y_test, _, target_scale_summary = (
-                            normaliser_cible(
-                                preprocessing_state["y_train"],
-                                preprocessing_state["y_test"],
-                                methode=method,
-                            )
-                        )
-                        next_state["y_train"] = next_y_train
-                        next_state["y_test"] = next_y_test
-                        next_state["y_train_original"] = next_y_train.copy()
-                        next_state["y_test_original"] = next_y_test.copy()
-                        scaling_summary["methode"] = target_scale_summary["methode"]
-                        scaling_summary["cible"] = target_scale_summary
 
                     synced_df = _sync_imputation_to_dataset(
                         df,
@@ -546,7 +526,7 @@ def preprocessing():
                         target_col=preprocessing_state["target_col"],
                         y_train=next_state["y_train"],
                         y_test=next_state["y_test"],
-                        impute_target=scale_target,
+                        impute_target=False,
                     )
                     datasets[token] = synced_df
                     next_state["source_df"] = synced_df
@@ -556,7 +536,6 @@ def preprocessing():
                     options["scaling"] = {
                         "method": method,
                         "columns": [str(column) for column in selected],
-                        "scale_target": scale_target,
                     }
                     _set_local_feedback(
                         "preprocessing", "scale", "Normalisation appliquée."
@@ -577,7 +556,7 @@ def preprocessing():
                     preprocessing_states[token] = next_state
 
             return redirect(url_for("preprocessing"))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as error:
             error_messages = {
                 "split": "Vérifie la cible et réessaie.",
                 "impute": "Vérifie la méthode et les attributs choisis.",
@@ -586,13 +565,16 @@ def preprocessing():
                 "scale": "Choisis des colonnes numériques et une méthode.",
                 "reset": "Le prétraitement n'a pas pu être réinitialisé.",
             }
+            message = str(error).strip() or error_messages.get(
+                stage, "Cette étape n'a pas pu être appliquée."
+            )
             _set_local_feedback(
                 "preprocessing",
                 stage
                 if preprocessing_state is not None
                 and stage in {"split", "impute", "encode", "outliers", "scale"}
                 else "split",
-                error_messages.get(stage, "Cette étape n'a pas pu être appliquée."),
+                message,
                 "error",
             )
             return redirect(url_for("preprocessing"))
@@ -625,6 +607,14 @@ def preprocessing():
         numeric_columns = [
             str(column) for column in X_train.select_dtypes(include="number").columns
         ]
+        original_numeric_columns = [
+            str(column)
+            for column in preprocessing_state["source_df"]
+            .select_dtypes(include="number")
+            .columns
+            if str(column) != str(preprocessing_state["target_col"])
+            and str(column) in numeric_columns
+        ]
         categorical_columns = [
             str(column)
             for column in X_train.select_dtypes(
@@ -648,7 +638,8 @@ def preprocessing():
         default_target_impute_method = (
             "mediane"
             if (
-                pd.api.types.is_numeric_dtype(y_train)
+                not isinstance(y_train, pd.DataFrame)
+                and pd.api.types.is_numeric_dtype(y_train)
                 and not pd.api.types.is_bool_dtype(y_train)
             )
             else "mode"
@@ -663,14 +654,15 @@ def preprocessing():
                 "target_method": default_target_impute_method,
             },
             "encoding": {"method": "label", "columns": [], "encode_target": False},
-            "outliers": {"action": "keep", "columns": [], "outliers_target": False},
-            "scaling": {"method": "standard", "columns": [], "scale_target": False},
+            "outliers": {"action": "keep", "columns": []},
+            "scaling": {"method": "standard", "columns": []},
         }
         options.update(preprocessing_state["options"])
     else:
         numeric_columns = [
             str(column) for column in df.select_dtypes(include="number").columns
         ]
+        original_numeric_columns = list(numeric_columns)
         categorical_columns = [
             str(column)
             for column in df.select_dtypes(
@@ -687,8 +679,8 @@ def preprocessing():
                 "target_method": "mediane",
             },
             "encoding": {"method": "label", "columns": [], "encode_target": False},
-            "outliers": {"action": "keep", "columns": [], "outliers_target": False},
-            "scaling": {"method": "standard", "columns": [], "scale_target": False},
+            "outliers": {"action": "keep", "columns": []},
+            "scaling": {"method": "standard", "columns": []},
         }
     default_target = (
         str(preprocessing_state["target_col"])
@@ -701,9 +693,15 @@ def preprocessing():
         else (df.columns[0] if len(df.columns) else None)
     )
     target_is_numeric = (
-        target_column is not None
-        and pd.api.types.is_numeric_dtype(df[target_column])
-        and not pd.api.types.is_bool_dtype(df[target_column])
+        not isinstance(preprocessing_state["y_train"], pd.DataFrame)
+        and pd.api.types.is_numeric_dtype(preprocessing_state["y_train"])
+        and not pd.api.types.is_bool_dtype(preprocessing_state["y_train"])
+        if preprocessing_state is not None
+        else (
+            target_column is not None
+            and pd.api.types.is_numeric_dtype(df[target_column])
+            and not pd.api.types.is_bool_dtype(df[target_column])
+        )
     )
 
     return render_template(
@@ -711,6 +709,7 @@ def preprocessing():
         filename=session.get("filename", "dataset"),
         columns=columns,
         numeric_columns=numeric_columns,
+        original_numeric_columns=original_numeric_columns,
         categorical_columns=categorical_columns,
         result=result,
         options=options,
@@ -928,6 +927,7 @@ def reset():
     if token in archives:
         del archives[token]
     preprocessing_states.pop(token, None)
+    knn_nb_results.pop(token, None)
 
     session.pop("dataset_token", None)
     session.pop("filename", None)
@@ -935,6 +935,204 @@ def reset():
     return redirect(url_for("index"))
 
 
+
+
+@app.route("/knn-nb", methods=["GET", "POST"])
+def knn_nb():
+    token, df, _ = _get_active_state()
+    if df is None:
+        return _missing_dataset_redirect()
+
+    preprocessing_state = preprocessing_states.get(token)
+    preprocessing_ready = (
+        preprocessing_state is not None
+        and preprocessing_state.get("source_df") is df
+    )
+
+    stored_result = knn_nb_results.get(token)
+    if stored_result is not None and (
+        not preprocessing_ready
+        or stored_result.get("source_state") is not preprocessing_state
+    ):
+        knn_nb_results.pop(token, None)
+        stored_result = None
+
+    if request.method == "POST":
+        if not preprocessing_ready:
+            _set_local_feedback(
+                "knn_nb",
+                "train",
+                "Effectue d'abord le split train/test dans l'onglet Prétraitement.",
+                "error",
+            )
+            return redirect(url_for("knn_nb"))
+
+        action = request.form.get("action", "train")
+
+        if action == "save":
+            if stored_result is None:
+                _set_local_feedback(
+                    "knn_nb",
+                    "save",
+                    "Entraîne d'abord un modèle avant de le sauvegarder.",
+                    "error",
+                )
+                return redirect(url_for("knn_nb"))
+
+            raw_name = request.form.get("model_filename", "").strip()
+            safe_name = secure_filename(raw_name) or "knn_nb_model.joblib"
+            if not safe_name.endswith(".joblib"):
+                safe_name = f"{safe_name}.joblib"
+            saved_path = save_model(stored_result["training_result"], safe_name)
+            stored_result["saved_filename"] = safe_name
+            stored_result["saved_path"] = saved_path
+            _set_local_feedback(
+                "knn_nb",
+                "save",
+                f"Modèle sauvegardé sous « {safe_name} ».",
+            )
+            return redirect(url_for("knn_nb"))
+
+        algorithm = request.form.get("algorithm", "knn")
+        naive_bayes_type = request.form.get("naive_bayes_type", "gaussian")
+        raw_k = request.form.get("k", "5").strip()
+
+        try:
+            k_value = int(raw_k) if algorithm == "knn" else 5
+        except ValueError:
+            _set_local_feedback(
+                "knn_nb",
+                "train",
+                "k doit être un entier positif impair.",
+                "error",
+            )
+            return redirect(url_for("knn_nb"))
+
+        try:
+            y_train_model = preprocessing_state["y_train"]
+            y_test_model = preprocessing_state["y_test"]
+            if isinstance(y_train_model, pd.DataFrame):
+                y_train_model = pd.Series(
+                    y_train_model.to_numpy().argmax(axis=1),
+                    index=y_train_model.index,
+                    name=str(preprocessing_state["target_col"]),
+                )
+            if isinstance(y_test_model, pd.DataFrame):
+                y_test_model = pd.Series(
+                    y_test_model.to_numpy().argmax(axis=1),
+                    index=y_test_model.index,
+                    name=str(preprocessing_state["target_col"]),
+                )
+
+            training_result = train_model(
+                preprocessing_state["X_train"],
+                preprocessing_state["X_test"],
+                y_train_model,
+                y_test_model,
+                algorithm=algorithm,
+                k=k_value,
+                naive_bayes_type=naive_bayes_type,
+            )
+
+            preds = list(training_result["predictions"])
+            actuals = list(training_result["actual_values"])
+            total_test = len(actuals)
+            correct_count = sum(
+                1 for actual, pred in zip(actuals, preds) if str(actual) == str(pred)
+            )
+            accuracy_pct = (
+                round((correct_count / total_test) * 100, 2) if total_test else 0.0
+            )
+            preview_rows = [
+                {
+                    "index": idx + 1,
+                    "actual": str(actual),
+                    "predicted": str(pred),
+                    "match": str(actual) == str(pred),
+                }
+                for idx, (actual, pred) in enumerate(zip(actuals[:15], preds[:15]))
+            ]
+
+            saved_filename = None
+            saved_path = None
+            if request.form.get("save_after_train") == "on":
+                raw_name = request.form.get("model_filename", "").strip()
+                default_name = (
+                    f"knn_k{k_value}.joblib"
+                    if algorithm == "knn"
+                    else f"nb_{naive_bayes_type}.joblib"
+                )
+                safe_name = secure_filename(raw_name) or default_name
+                if not safe_name.endswith(".joblib"):
+                    safe_name = f"{safe_name}.joblib"
+                saved_path = save_model(training_result, safe_name)
+                saved_filename = safe_name
+
+            k_curve = None
+            if algorithm == "knn":
+                k_curve = compute_knn_k_curve(
+                    preprocessing_state["X_train"], y_train_model
+                )
+
+            knn_nb_results[token] = {
+                "source_state": preprocessing_state,
+                "training_result": training_result,
+                "algorithm": algorithm,
+                "k": k_value,
+                "naive_bayes_type": naive_bayes_type,
+                "parameters": training_result["parameters"],
+                "train_rows": training_result["train_rows"],
+                "test_rows": training_result["test_rows"],
+                "correct_count": correct_count,
+                "accuracy_pct": accuracy_pct,
+                "preview_rows": preview_rows,
+                "k_curve": k_curve,
+                "saved_filename": saved_filename,
+                "saved_path": saved_path,
+            }
+            _set_local_feedback(
+                "knn_nb",
+                "train",
+                "Modèle entraîné et prédictions générées sur l'ensemble de test.",
+            )
+        except (ValueError, TypeError) as exc:
+            _set_local_feedback("knn_nb", "train", str(exc), "error")
+
+        return redirect(url_for("knn_nb"))
+
+    dataset_summary = None
+    if preprocessing_ready:
+        X_train = preprocessing_state["X_train"]
+        X_test = preprocessing_state["X_test"]
+        non_numeric_cols = [
+            str(col)
+            for col in X_train.columns
+            if not pd.api.types.is_numeric_dtype(X_train[col])
+        ]
+        dataset_summary = {
+            "train_rows": len(X_train),
+            "test_rows": len(X_test),
+            "nb_features": len(X_train.columns),
+            "target_col": str(preprocessing_state["target_col"]),
+            "non_numeric_cols": non_numeric_cols,
+        }
+
+    options = {
+        "algorithm": stored_result["algorithm"] if stored_result else "knn",
+        "k": stored_result["k"] if stored_result else 5,
+        "naive_bayes_type": (
+            stored_result["naive_bayes_type"] if stored_result else "gaussian"
+        ),
+    }
+
+    return render_template(
+        "knn_nb.html",
+        preprocessing_ready=preprocessing_ready,
+        dataset_summary=dataset_summary,
+        options=options,
+        result=stored_result,
+        feedback=_take_local_feedback("knn_nb"),
+    )
 
 
 if __name__ == "__main__":

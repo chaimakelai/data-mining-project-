@@ -350,10 +350,6 @@ def build_visualization(
         target_boxplot_image = None
     elif target_is_numeric:
         target_boxplot_image = _build_boxplot_image(df, target_data_column)
-    elif boxplot_data_column is not None:
-        target_boxplot_image = _build_grouped_boxplot_image(
-            df, target_data_column, boxplot_data_column
-        )
     else:
         target_boxplot_image = None
 
@@ -382,6 +378,7 @@ def build_visualization(
         "categorical_column": categorical_column,
         "boxplot_column": boxplot_column,
         "target_col": str(target_col) if target_col else "",
+        "target_is_numeric": target_is_numeric,
         "selected_col": selected_col,
         "unique_col": chosen_unique_col,
         "unique_analysis": unique_analysis,

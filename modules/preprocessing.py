@@ -4,6 +4,7 @@ from io import BytesIO
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import seaborn as sns
 from sklearn.impute import SimpleImputer
@@ -29,7 +30,7 @@ def split_train_test(
     if stratify_option:
         counts = y.value_counts(dropna=False)
         if len(counts) > 1 and counts.min() >= 2:
-            strat = y
+            strat = y.astype(object).where(y.notna(), "__MISSING__")
 
     try:
         X_train, X_test, y_train, y_test = train_test_split(
@@ -129,9 +130,19 @@ def imputer_valeurs_manquantes(
                 raise ValueError(
                     f"« {column} » ne contient aucune valeur exploitable dans train."
                 )
+            col_tr = (
+                X_tr[column].astype(float)
+                if strategy in {"mean", "median"}
+                else X_tr[column].astype(object).where(X_tr[column].notna(), np.nan)
+            )
+            col_te = (
+                X_te[column].astype(float)
+                if strategy in {"mean", "median"}
+                else X_te[column].astype(object).where(X_te[column].notna(), np.nan)
+            )
             imputer = SimpleImputer(strategy=strategy)
-            X_tr[column] = imputer.fit_transform(X_tr[[column]]).ravel()
-            X_te[column] = imputer.transform(X_te[[column]]).ravel()
+            X_tr[column] = imputer.fit_transform(col_tr.to_frame()).ravel()
+            X_te[column] = imputer.transform(col_te.to_frame()).ravel()
 
         after_train = int(X_tr[selected].isna().sum().sum())
         after_test = int(X_te[selected].isna().sum().sum())
@@ -178,9 +189,19 @@ def imputer_valeurs_manquantes(
         nb_y_na_tr_avant = int(s_tr.isna().sum())
         nb_y_na_te_avant = int(s_te.isna().sum())
 
+        s_tr_clean = (
+            s_tr.astype(float)
+            if cible_strategy in {"mean", "median"}
+            else s_tr.astype(object).where(s_tr.notna(), np.nan)
+        )
+        s_te_clean = (
+            s_te.astype(float)
+            if cible_strategy in {"mean", "median"}
+            else s_te.astype(object).where(s_te.notna(), np.nan)
+        )
         y_imputer = SimpleImputer(strategy=cible_strategy)
-        tr_vals = y_imputer.fit_transform(s_tr.to_frame()).ravel()
-        te_vals = y_imputer.transform(s_te.to_frame()).ravel()
+        tr_vals = y_imputer.fit_transform(s_tr_clean.to_frame()).ravel()
+        te_vals = y_imputer.transform(s_te_clean.to_frame()).ravel()
 
         s_tr = pd.Series(tr_vals, index=s_tr.index, name=s_tr.name)
         s_te = pd.Series(te_vals, index=s_te.index, name=s_te.name)
@@ -328,6 +349,7 @@ def detecter_outliers_iqr(
         column for column in selected
         if column not in X_train.columns
         or not pd.api.types.is_numeric_dtype(X_train[column])
+        or pd.api.types.is_bool_dtype(X_train[column])
     ]
     if invalid:
         raise ValueError(f"Les attributs IQR doivent être numériques : {invalid}.")
@@ -398,64 +420,6 @@ def traiter_outliers_train(
     return X_tr, y_tr, summary
 
 
-def traiter_outliers_cible(
-    X_train: pd.DataFrame,
-    y_train,
-    y_test,
-    action: str,
-):
-    if isinstance(y_train, pd.DataFrame) or isinstance(y_test, pd.DataFrame):
-        raise ValueError("La cible a déjà été encodée et ne peut plus être traitée par IQR.")
-
-    s_tr = pd.Series(y_train).copy()
-    s_te = pd.Series(y_test).copy()
-    if not pd.api.types.is_numeric_dtype(s_tr) or pd.api.types.is_bool_dtype(s_tr):
-        raise ValueError("La détection d'outliers IQR sur la cible requiert une cible numérique.")
-    if s_tr.dropna().empty:
-        raise ValueError("La cible ne contient aucune valeur exploitable dans train.")
-
-    method = (action or "").strip().lower()
-    if method not in {"keep", "clip", "drop"}:
-        raise ValueError("Choisis une action outlier : garder, clip ou supprimer.")
-
-    q1 = float(s_tr.quantile(0.25))
-    q3 = float(s_tr.quantile(0.75))
-    spread = q3 - q1
-    lower = q1 - 1.5 * spread
-    upper = q3 + 1.5 * spread
-
-    train_mask = (s_tr < lower) | (s_tr > upper)
-    train_indices = s_tr.index[train_mask.fillna(False)].tolist()
-    test_indices = []
-    if not s_te.empty:
-        test_mask = (s_te < lower) | (s_te > upper)
-        test_indices = s_te.index[test_mask.fillna(False)].tolist()
-
-    X_tr = X_train.copy()
-    if method == "clip":
-        if pd.api.types.is_integer_dtype(s_tr) and (lower % 1 != 0 or upper % 1 != 0):
-            s_tr = s_tr.astype(float)
-            s_te = s_te.astype(float)
-        s_tr = s_tr.clip(lower=lower, upper=upper)
-        s_te = s_te.clip(lower=lower, upper=upper)
-    elif method == "drop":
-        X_tr = X_tr.drop(index=train_indices)
-        s_tr = s_tr.drop(index=train_indices)
-
-    summary = {
-        "nom": str(s_tr.name or "cible"),
-        "action": method,
-        "lower_bound": lower,
-        "upper_bound": upper,
-        "outliers_train_idx": train_indices,
-        "outliers_test_idx": test_indices,
-        "nb_outliers_train": len(train_indices),
-        "nb_outliers_test": len(test_indices),
-        "nb_lignes_supprimees_train": len(train_indices) if method == "drop" else 0,
-    }
-    return X_tr, s_tr, s_te, summary
-
-
 def normaliser_donnees(
     X_train: pd.DataFrame,
     X_test: pd.DataFrame,
@@ -469,6 +433,7 @@ def normaliser_donnees(
         column for column in selected
         if column not in X_train.columns
         or not pd.api.types.is_numeric_dtype(X_train[column])
+        or pd.api.types.is_bool_dtype(X_train[column])
     ]
     if invalid:
         raise ValueError(f"La normalisation requiert des attributs numériques : {invalid}.")
@@ -488,37 +453,6 @@ def normaliser_donnees(
     return X_tr, X_te, scaler, {"methode": method, "colonnes": selected}
 
 
-def normaliser_cible(
-    y_train,
-    y_test,
-    methode: str = "standard",
-):
-    if isinstance(y_train, pd.DataFrame) or isinstance(y_test, pd.DataFrame):
-        raise ValueError("La cible a déjà été encodée et ne peut plus être normalisée.")
-
-    s_tr = pd.Series(y_train).copy()
-    s_te = pd.Series(y_test).copy()
-    if not pd.api.types.is_numeric_dtype(s_tr) or pd.api.types.is_bool_dtype(s_tr):
-        raise ValueError("La normalisation de la cible requiert une cible numérique.")
-    if s_tr.dropna().empty:
-        raise ValueError("La cible ne contient aucune valeur exploitable dans train.")
-
-    method = (methode or "").strip().lower()
-    if method == "minmax":
-        scaler = MinMaxScaler()
-    elif method in {"standard", "zscore", "z-score"}:
-        scaler = StandardScaler()
-    else:
-        raise ValueError("Choisis une normalisation : standard ou minmax.")
-
-    tr_scaled = scaler.fit_transform(s_tr.to_frame()).ravel()
-    te_scaled = scaler.transform(s_te.to_frame()).ravel()
-    y_tr_out = pd.Series(tr_scaled, index=s_tr.index, name=s_tr.name)
-    y_te_out = pd.Series(te_scaled, index=s_te.index, name=s_te.name)
-    return y_tr_out, y_te_out, scaler, {
-        "nom": str(s_tr.name or "cible"),
-        "methode": method,
-    }
 
 
 def generer_boxplots_base64(

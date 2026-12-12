@@ -388,7 +388,7 @@
             <button class="small-button" type="submit">Afficher le Box Plot</button>
         </form>
     {% endif %}
-    {% if target_col %}
+    {% if target_col and target_is_numeric %}
         {% if target_boxplot_image %}
             <div class="chart-card">
                 <div class="chart-header">

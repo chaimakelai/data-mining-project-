@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block header_action %}
+<a class="topbar-button" href="{{ url_for('preprocessing') }}">Retour au prétraitement</a>
+{% endblock %}
+
+{% macro local_feedback(location) %}
+    {% if feedback and feedback.location == location %}
+        <div class="message local-message {{ feedback.category }}" role="{{ 'alert' if feedback.category == 'error' else 'status' }}" aria-live="polite">{{ feedback.message }}</div>
+    {% endif %}
+{% endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <h1>KNN &amp; Naïve Bayes</h1>
+    <p class="muted">Entraîne un modèle de classification sur les ensembles train/test préparés dans l'onglet Prétraitement.</p>
+</div>
+
+{% if not preprocessing_ready %}
+<section class="panel model-panel">
+    <div class="empty-state">
+        <strong>Prétraitement requis :</strong> effectue d'abord le split train/test (et l'encodage numérique des attributs si nécessaire) dans l'onglet <strong>Prétraitement</strong> avant d'entraîner KNN ou Naïve Bayes.
+    </div>
+    <p style="margin: 18px 0 0;">
+        <a class="primary-button" href="{{ url_for('preprocessing') }}">Aller au prétraitement</a>
+    </p>
+</section>
+{% else %}
+<section class="summary-grid">
+    <div class="summary-card"><span>Lignes d'entraînement</span><strong>{{ dataset_summary.train_rows }}</strong></div>
+    <div class="summary-card"><span>Lignes de test</span><strong>{{ dataset_summary.test_rows }}</strong></div>
+    <div class="summary-card"><span>Attributs ({{ dataset_summary.target_col }})</span><strong>{{ dataset_summary.nb_features }}</strong></div>
+</section>
+
+{% if dataset_summary.non_numeric_cols %}
+<div class="info-banner">
+    <span><strong>Attention :</strong> les colonnes suivantes ne sont pas encore numériques ({{ dataset_summary.non_numeric_cols|join(", ") }}). Encode-les dans <a class="pill-link" href="{{ url_for('preprocessing') }}">Prétraitement</a> avant l'entraînement.</span>
+</div>
+{% endif %}
+
+<section class="panel model-panel">
+    <div class="preprocess-step-heading">
+        <div><span class="step-number">1</span><h2>Configuration du modèle</h2></div>
+        {% if result %}<span class="badge">Modèle entraîné</span>{% endif %}
+    </div>
+    {{ local_feedback("train") }}
+
+    <form method="POST" class="preprocess-form">
+        <input type="hidden" name="action" value="train">
+
+        <div class="algo-selector-grid" role="radiogroup" aria-label="Choix de l'algorithme">
+            <label class="algo-option {% if options.algorithm == 'knn' %}is-selected{% endif %}" data-algo-card="knn">
+                <input type="radio" name="algorithm" value="knn" {% if options.algorithm == "knn" %}checked{% endif %}>
+                <span class="algo-option-title">K-Nearest Neighbors (KNN)</span>
+                <span class="algo-option-desc">Classification par vote majoritaire des <em>k</em> plus proches voisins.</span>
+            </label>
+            <label class="algo-option {% if options.algorithm == 'naive_bayes' %}is-selected{% endif %}" data-algo-card="naive_bayes">
+                <input type="radio" name="algorithm" value="naive_bayes" {% if options.algorithm == "naive_bayes" %}checked{% endif %}>
+                <span class="algo-option-title">Naïve Bayes</span>
+                <span class="algo-option-desc">Classification probabiliste (GaussianNB ou CategoricalNB).</span>
+            </label>
+        </div>
+
+        <div class="model-param-box" id="params-knn" {% if options.algorithm != "knn" %}hidden{% endif %}>
+            <label>
+                Nombre de voisins (k impair positif)
+                <input class="text-input" type="number" name="k" min="1" step="2" value="{{ options.k }}" required>
+            </label>
+            <p class="model-param-hint">Utilise un entier positif impair (ex. 3, 5, 7) inférieur ou égal au nombre de lignes d'entraînement.</p>
+        </div>
+
+        <div class="model-param-box" id="params-nb" {% if options.algorithm != "naive_bayes" %}hidden{% endif %}>
+            <label>
+                Type de Naïve Bayes
+                <select name="naive_bayes_type">
+                    <option value="gaussian" {% if options.naive_bayes_type == "gaussian" %}selected{% endif %}>GaussianNB (attributs continus)</option>
+                    <option value="categorical" {% if options.naive_bayes_type == "categorical" %}selected{% endif %}>CategoricalNB (attributs catégoriels encodés)</option>
+                </select>
+            </label>
+            <p class="model-param-hint">GaussianNB convient aux variables continues ; CategoricalNB attend des valeurs entières non négatives.</p>
+        </div>
+
+        <div class="model-save-row">
+            <label class="checkbox-label">
+                <input type="checkbox" name="save_after_train">
+                Sauvegarder le modèle après l'entraînement
+            </label>
+            <input class="text-input" type="text" name="model_filename" placeholder="Nom du fichier (ex. modele_knn.joblib)">
+        </div>
+
+        <button type="submit" class="primary-button">Entraîner et prédire</button>
+    </form>
+</section>
+
+{% if result %}
+<section class="panel model-panel">
+    <div class="preprocess-step-heading">
+        <div><span class="step-number">2</span><h2>Résultats sur l'ensemble de test</h2></div>
+        <span class="badge">{{ result.accuracy_pct }} % de correspondance</span>
+    </div>
+    {{ local_feedback("save") }}
+
+    <div class="metric-pills">
+        {% for key, value in result.parameters.items() %}
+            <span class="metric-pill">{{ key }} : <strong>{{ value }}</strong></span>
+        {% endfor %}
+        <span class="metric-pill">Train : <strong>{{ result.train_rows }}</strong></span>
+        <span class="metric-pill">Test : <strong>{{ result.test_rows }}</strong></span>
+        <span class="metric-pill">Prédictions exactes : <strong>{{ result.correct_count }} / {{ result.test_rows }}</strong></span>
+    </div>
+
+    {% if result.saved_filename %}
+        <p class="stage-result">Modèle sauvegardé : <code>{{ result.saved_filename }}</code></p>
+    {% else %}
+        <form method="POST" class="action-form compact-form" style="margin-bottom: 18px;">
+            <input type="hidden" name="action" value="save">
+            <input class="text-input" type="text" name="model_filename" placeholder="Nom du fichier (ex. modele.joblib)">
+            <button type="submit" class="secondary-button compact-button">Sauvegarder ce modèle</button>
+        </form>
+    {% endif %}
+
+    {% if result.k_curve %}
+    <div class="chart-card">
+        <div class="chart-header">
+            <h3>Précision en fonction du nombre de voisins (k)</h3>
+            <span class="badge">Meilleur k = {{ result.k_curve.best_k }} ({{ (result.k_curve.best_accuracy * 100)|round(2) }} %)</span>
+        </div>
+        <div class="chart-image-wrap">
+            <img class="mpl-chart" src="data:image/png;base64,{{ result.k_curve.chart_b64 }}" alt="Courbe de précision KNN selon k">
+        </div>
+    </div>
+    {% endif %}
+
+    <h3 class="sub-heading">Aperçu des prédictions (15 premières lignes de test)</h3>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Valeur réelle</th>
+                    <th>Prédiction</th>
+                    <th>Statut</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in result.preview_rows %}
+                <tr>
+                    <td>{{ row.index }}</td>
+                    <td>{{ row.actual }}</td>
+                    <td>{{ row.predicted }}</td>
+                    <td>
+                        {% if row.match %}
+                            <span class="badge">Exact</span>
+                        {% else %}
+                            <span class="badge badge-mismatch">Différent</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4">Aucune prédiction à afficher.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const algoRadios = document.querySelectorAll('input[name="algorithm"]');
+const algoCards = document.querySelectorAll('[data-algo-card]');
+const knnBox = document.getElementById('params-knn');
+const nbBox = document.getElementById('params-nb');
+
+function syncAlgoUI(selected) {
+    algoCards.forEach((card) => {
+        card.classList.toggle('is-selected', card.dataset.algoCard === selected);
+    });
+    if (knnBox && nbBox) {
+        knnBox.hidden = selected !== 'knn';
+        nbBox.hidden = selected !== 'naive_bayes';
+    }
+}
+
+algoRadios.forEach((radio) => {
+    radio.addEventListener('change', () => syncAlgoUI(radio.value));
+});
+</script>
+{% endblock %}
